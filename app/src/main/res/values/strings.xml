@@ -26,4 +26,6 @@
     <string name="hub_settings">settings</string>
     <string name="hub_cortana">cortana</string>
     <string name="hub_video">video</string>
+    <string name="hub_music">music</string>
+    <string name="hub_whatsapp">whatsapp</string>
 </resources>

@@ -138,8 +138,7 @@ fun CalculatorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(cs.background)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .background(cs.background),
     ) {
         MetroHubHeader(
             appTitle = "calculator",
@@ -156,15 +155,17 @@ fun CalculatorScreen(
             0, 1 -> {
                 val isSci = selectedTab == 1
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    // Display panel
+                    // Compact display panel
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.Bottom,
                         horizontalAlignment = Alignment.End,
                     ) {
@@ -173,22 +174,25 @@ fun CalculatorScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (memory != 0.0) {
-                                    Text("M=${CalculatorEngine.formatResult(memory)}", style = MaterialTheme.typography.labelMedium, color = BrandCalcTeal)
+                                    Text("M=${CalculatorEngine.formatResult(memory)}", style = MaterialTheme.typography.labelMedium, color = hubColor)
                                 }
-                                Text(
-                                    text = if (useDegrees) "DEG" else "RAD",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = BrandCalcTeal,
+                                Box(
                                     modifier = Modifier
-                                        .border(1.dp, BrandCalcTeal)
+                                        .border(1.dp, hubColor)
                                         .clickable {
                                             useDegrees = !useDegrees
                                             recomputePreview(expression)
                                         }
                                         .padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
+                                ) {
+                                    Text(
+                                        text = if (useDegrees) "DEG" else "RAD",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = hubColor,
+                                    )
+                                }
                             }
                             Box(
                                 modifier = Modifier
@@ -203,18 +207,17 @@ fun CalculatorScreen(
 
                         Text(
                             text = expression.ifBlank { "0" },
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             color = extras.subtleText,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = errorMsg ?: livePreview,
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = if ((errorMsg ?: livePreview).length > 10) 34.sp else 52.sp,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = if ((errorMsg ?: livePreview).length > 10) 28.sp else 40.sp,
                                 fontWeight = FontWeight.Light,
                             ),
                             color = if (errorMsg != null) cs.error else cs.onBackground,
@@ -225,16 +228,18 @@ fun CalculatorScreen(
                         )
                     }
 
-                    // Memory bar
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Compact memory bar
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         listOf("MC", "MR", "M+", "M-").forEach { m ->
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .height(48.dp)
                                     .background(cs.surfaceVariant)
                                     .clickable {
                                         val cur = CalculatorEngine.evaluate(expression.ifBlank { livePreview }, useDegrees).getOrNull() ?: 0.0
@@ -247,7 +252,7 @@ fun CalculatorScreen(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(m, style = MaterialTheme.typography.labelMedium, color = BrandCalcTeal)
+                                Text(m, style = MaterialTheme.typography.labelMedium, color = hubColor)
                             }
                         }
                     }
@@ -260,15 +265,15 @@ fun CalculatorScreen(
                         )
                         sciRows.forEach { row ->
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 row.forEach { tok ->
                                     CalcKeyButton(
                                         label = tok.removeSuffix("("),
                                         bg = cs.surfaceVariant,
-                                        fg = BrandCalcTeal,
-                                        height = 46,
+                                        fg = hubColor,
+                                        height = 48,
                                         modifier = Modifier.weight(1f),
                                         onClick = { appendToken(tok) },
                                     )
@@ -277,7 +282,7 @@ fun CalculatorScreen(
                         }
                     }
 
-                    // Main keypad
+                    // Compact main keypad (48.dp minimum accessible touch height)
                     val keyRows = listOf(
                         listOf("C", "⌫", "%", "÷"),
                         listOf("7", "8", "9", "×"),
@@ -287,21 +292,21 @@ fun CalculatorScreen(
                     )
                     keyRows.forEach { row ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             row.forEach { label ->
                                 val isOp = label in listOf("÷", "×", "−", "+")
                                 val isEq = label == "="
                                 val bg = when {
-                                    isEq -> BrandCalcTeal
-                                    isOp -> extras.accent.copy(alpha = 0.22f)
+                                    isEq -> hubColor
+                                    isOp -> hubColor.copy(alpha = 0.22f)
                                     label == "C" -> cs.error.copy(alpha = 0.18f)
                                     else -> cs.surfaceVariant
                                 }
                                 val fg = when {
                                     isEq -> Color.White
-                                    isOp -> BrandCalcTeal
+                                    isOp -> hubColor
                                     label == "C" -> cs.error
                                     else -> cs.onBackground
                                 }
@@ -309,7 +314,7 @@ fun CalculatorScreen(
                                     label = label,
                                     bg = bg,
                                     fg = fg,
-                                    height = if (isSci) 52 else 64,
+                                    height = 48,
                                     modifier = Modifier.weight(1f),
                                     testTag = "calc_key_$label",
                                     onClick = {
@@ -335,7 +340,7 @@ fun CalculatorScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 

@@ -61,6 +61,8 @@ data class AllHubConfigs(
     val settings: HubAppConfig = HubAppConfig(),
     val cortana: HubAppConfig = HubAppConfig(optionA = true /* Auto-speak replies */, optionB = true /* Show pulsing ring */, optionC = true /* Voice input enabled */),
     val video: HubAppConfig = HubAppConfig(optionA = true /* Auto-play on load */, optionB = false /* Loop video */, optionC = false /* Start muted */),
+    val music: HubAppConfig = HubAppConfig(optionA = true /* Auto-play next track */, optionB = false /* Shuffle */, optionC = false /* Repeat all */),
+    val whatsapp: HubAppConfig = HubAppConfig(optionA = true /* Show nav bar */, optionB = true /* Desktop Web mode */),
 ) {
     fun forHub(route: HubRoute): HubAppConfig = when (route) {
         HubRoute.PHONE -> phone
@@ -74,6 +76,8 @@ data class AllHubConfigs(
         HubRoute.SETTINGS -> settings
         HubRoute.CORTANA -> cortana
         HubRoute.VIDEO -> video
+        HubRoute.MUSIC -> music
+        HubRoute.WHATSAPP -> whatsapp
         HubRoute.HOME -> HubAppConfig()
     }
 
@@ -98,6 +102,8 @@ data class AllHubConfigs(
         HubRoute.SETTINGS -> copy(settings = config)
         HubRoute.CORTANA -> copy(cortana = config)
         HubRoute.VIDEO -> copy(video = config)
+        HubRoute.MUSIC -> copy(music = config)
+        HubRoute.WHATSAPP -> copy(whatsapp = config)
         HubRoute.HOME -> this
     }
 
@@ -114,6 +120,8 @@ data class AllHubConfigs(
             HubRoute.SETTINGS -> "steel"
             HubRoute.CORTANA -> "cobalt"
             HubRoute.VIDEO -> "crimson"
+            HubRoute.MUSIC -> "magenta"
+            HubRoute.WHATSAPP -> "emerald"
             HubRoute.HOME -> "red"
         }
     }

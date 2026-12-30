@@ -1,6 +1,9 @@
 package com.example
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HubAppConfig
 import com.example.data.HubRoute
@@ -43,10 +50,12 @@ import com.example.ui.screens.ExplorerBrowserScreen
 import com.example.ui.screens.FacebookHubScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HomeAndAppsPager
+import com.example.ui.screens.MusicPlayerScreen
 import com.example.ui.screens.PhoneScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmsScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.WhatsAppHubScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.MetroPhoneTheme
 import com.example.ui.theme.accentById
@@ -58,6 +67,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        handleIncomingIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -75,11 +89,18 @@ class MainActivity : ComponentActivity() {
             val deviceContacts by viewModel.deviceContacts.collectAsStateWithLifecycle()
             val currentRoute by viewModel.currentRoute.collectAsStateWithLifecycle()
             val isDefaultLauncher by viewModel.isDefaultLauncher.collectAsStateWithLifecycle()
+            val isDefaultDialer by viewModel.isDefaultDialer.collectAsStateWithLifecycle()
+            val isDefaultSms by viewModel.isDefaultSms.collectAsStateWithLifecycle()
             val defaultLauncherLabel by viewModel.defaultLauncherLabel.collectAsStateWithLifecycle()
             val smsPrefill by viewModel.smsPrefillNumber.collectAsStateWithLifecycle()
             val browserPendingUrl by viewModel.browserPendingUrl.collectAsStateWithLifecycle()
             val pendingVideoUrl by viewModel.pendingVideoUrl.collectAsStateWithLifecycle()
+            val pendingAudioUri by viewModel.pendingAudioUri.collectAsStateWithLifecycle()
             val pendingCortanaPrompt by viewModel.pendingCortanaPrompt.collectAsStateWithLifecycle()
+
+            LaunchedEffect(settings.fullScreenEnabled) {
+                applyFullScreen(settings.fullScreenEnabled)
+            }
 
             var editingHubSettings by remember { mutableStateOf<HubRoute?>(null) }
             var showActionCenter by remember { mutableStateOf(false) }
@@ -241,6 +262,8 @@ class MainActivity : ComponentActivity() {
                                             hubColor = hubConfigs.resolvedColor(HubRoute.SETTINGS, settings.accentId, settings.unifiedTileColors),
                                             androidSnapshot = androidSnapshot,
                                             isDefaultLauncher = isDefaultLauncher,
+                                            isDefaultDialer = isDefaultDialer,
+                                            isDefaultSms = isDefaultSms,
                                             currentDefaultLauncherLabel = defaultLauncherLabel,
                                             onRefreshLauncherStatus = { viewModel.refreshLauncherStatus() },
                                             onRefreshAndroidSnapshot = { viewModel.refreshAndroidSnapshot() },
@@ -249,6 +272,7 @@ class MainActivity : ComponentActivity() {
                                             onAccent = { viewModel.setAccent(it) },
                                             onUnifiedTileColors = { viewModel.setUnifiedTileColors(it) },
                                             onShowBatteryPercent = { viewModel.setShowBatteryPercent(it) },
+                                            onFullScreenEnabled = { viewModel.setFullScreenEnabled(it) },
                                             onFontChoice = { viewModel.setFontChoice(it) },
                                             onFontScale = { viewModel.setFontScale(it) },
                                             onHighContrast = { viewModel.setHighContrast(it) },
@@ -289,6 +313,27 @@ class MainActivity : ComponentActivity() {
                                             pendingVideoUrl = pendingVideoUrl,
                                             onConsumePendingVideoUrl = { viewModel.consumePendingVideoUrl() },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.VIDEO },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.MUSIC -> MusicPlayerScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.MUSIC, settings.accentId, settings.unifiedTileColors),
+                                            autoPlayNext = hubConfigs.music.optionA,
+                                            defaultShuffle = hubConfigs.music.optionB,
+                                            defaultRepeatAll = hubConfigs.music.optionC,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            pendingAudioUri = pendingAudioUri,
+                                            onConsumePendingAudioUri = { viewModel.consumePendingAudioUri() },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.MUSIC },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.WHATSAPP -> WhatsAppHubScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.WHATSAPP, settings.accentId, settings.unifiedTileColors),
+                                            showNavBar = hubConfigs.whatsapp.optionA,
+                                            defaultDesktopMode = hubConfigs.whatsapp.optionB,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.WHATSAPP },
                                             onBack = { viewModel.navigateHome() },
                                         )
                                     }
@@ -402,11 +447,55 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyFullScreen(viewModel.settings.value.fullScreenEnabled)
+        }
+    }
+
+    private fun applyFullScreen(enabled: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (enabled) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        intent ?: return
+        val action = intent.action ?: return
+        val data = intent.data
+        when {
+            action == Intent.ACTION_DIAL || (action == Intent.ACTION_VIEW && data?.scheme == "tel") -> {
+                viewModel.navigateTo(HubRoute.PHONE)
+            }
+            (action == Intent.ACTION_SENDTO || action == Intent.ACTION_SEND) &&
+                data?.scheme in setOf("sms", "smsto", "mms", "mmsto") -> {
+                val number = data?.schemeSpecificPart?.substringBefore('?').orEmpty()
+                viewModel.openSmsFor(number)
+            }
+            action == Intent.ACTION_VIEW && (intent.type?.startsWith("audio/") == true || data?.scheme == "content" && intent.type?.startsWith("audio") == true) -> {
+                if (data != null) viewModel.openAudioUri(data)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshLauncherStatus()
         viewModel.refreshInstalledApps()
         viewModel.refreshAndroidSnapshot()
+        applyFullScreen(viewModel.settings.value.fullScreenEnabled)
     }
 }
 
@@ -453,6 +542,15 @@ private fun hubOptionsFor(route: HubRoute, cfg: HubAppConfig): List<Triple<Strin
         Triple("Auto-play on open", "Start playback as soon as a video loads", cfg.optionA),
         Triple("Loop playback", "Replay the active video automatically", cfg.optionB),
         Triple("Start muted", "Open videos with audio muted by default", cfg.optionC),
+    )
+    HubRoute.MUSIC -> listOf(
+        Triple("Auto-play next song", "Continue playing through your phone library", cfg.optionA),
+        Triple("Shuffle by default", "Play songs in random order", cfg.optionB),
+        Triple("Repeat all by default", "Loop the song list after the last track", cfg.optionC),
+    )
+    HubRoute.WHATSAPP -> listOf(
+        Triple("Show bottom navigation bar", "Back/Forward controls below built-in WhatsApp", cfg.optionA),
+        Triple("Desktop web mode", "Required for QR code and phone-number login", cfg.optionB),
     )
     HubRoute.HOME -> emptyList()
 }

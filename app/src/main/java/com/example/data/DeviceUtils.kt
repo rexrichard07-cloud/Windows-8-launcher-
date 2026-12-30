@@ -68,6 +68,57 @@ object DefaultLauncherHelper {
         }
     }
 
+    fun isDefaultDialer(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+        } else {
+            val telecom = context.getSystemService(android.telecom.TelecomManager::class.java)
+            telecom?.defaultDialerPackage == context.packageName
+        }
+    }
+
+    fun isDefaultSms(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            roleManager?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        } else {
+            android.provider.Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
+        }
+    }
+
+    fun createRequestDialerIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+            } else {
+                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+            }
+        } else {
+            Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
+            }
+        }
+    }
+
+    fun createRequestSmsIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
+            } else {
+                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+            }
+        } else {
+            Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
+                putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
+            }
+        }
+    }
+
+    fun createDefaultAppsSettingsIntent(): Intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+
     fun createHomeSettingsIntent(): Intent = Intent(Settings.ACTION_HOME_SETTINGS)
 
     fun createAccessibilitySettingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -82,9 +133,11 @@ object InstalledAppsLoader {
         InstalledApp("Facebook", "hub:facebook", true, HubRoute.FACEBOOK, "facebook"),
         InstalledApp("Files", "hub:files", true, HubRoute.FILES, "files"),
         InstalledApp("Messaging", "hub:sms", true, HubRoute.SMS, "accent"),
+        InstalledApp("Music", "hub:music", true, HubRoute.MUSIC, "music"),
         InstalledApp("Phone", "hub:phone", true, HubRoute.PHONE, "phone"),
         InstalledApp("Settings", "hub:settings", true, HubRoute.SETTINGS, "settings"),
         InstalledApp("Video", "hub:video", true, HubRoute.VIDEO, "video"),
+        InstalledApp("WhatsApp", "hub:whatsapp", true, HubRoute.WHATSAPP, "whatsapp"),
         InstalledApp("YouTube", "hub:youtube", true, HubRoute.YOUTUBE, "youtube"),
     )
 

@@ -31,7 +31,9 @@ enum class HubRoute(val key: String, val label: String) {
     CALCULATOR("calculator", "calculator"),
     SETTINGS("settings", "settings"),
     CORTANA("cortana", "cortana"),
-    VIDEO("video", "video");
+    VIDEO("video", "video"),
+    MUSIC("music", "music"),
+    WHATSAPP("whatsapp", "whatsapp");
 
     companion object {
         fun fromKey(key: String): HubRoute? = entries.firstOrNull { it.key == key }
@@ -126,6 +128,8 @@ fun defaultStartTiles(): List<PinnedTile> = listOf(
     PinnedTile("hub_youtube", "YouTube", "hub", HubRoute.YOUTUBE.key, TileSize.WIDE.code, "youtube", 8, true),
     PinnedTile("hub_cortana", "Cortana", "hub", HubRoute.CORTANA.key, TileSize.MEDIUM.code, "cortana", 9, true),
     PinnedTile("hub_video", "Video", "hub", HubRoute.VIDEO.key, TileSize.MEDIUM.code, "video", 10, false),
+    PinnedTile("hub_music", "Music", "hub", HubRoute.MUSIC.key, TileSize.WIDE.code, "music", 11, true),
+    PinnedTile("hub_whatsapp", "WhatsApp", "hub", HubRoute.WHATSAPP.key, TileSize.MEDIUM.code, "whatsapp", 12, false),
 )
 
 fun defaultBookmarks(): List<BrowserBookmark> = listOf(

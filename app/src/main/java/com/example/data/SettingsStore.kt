@@ -34,6 +34,7 @@ data class LauncherSettings(
     val desktopUserAgent: Boolean = false,
     val browserHomeUrl: String = "https://duckduckgo.com",
     val savedFilesTreeUri: String = "",
+    val fullScreenEnabled: Boolean = true,
 )
 
 class SettingsStore(private val context: Context) {
@@ -57,6 +58,7 @@ class SettingsStore(private val context: Context) {
         val DESKTOP_UA = booleanPreferencesKey("desktop_ua")
         val BROWSER_HOME = stringPreferencesKey("browser_home")
         val FILES_TREE_URI = stringPreferencesKey("files_tree_uri")
+        val FULL_SCREEN = booleanPreferencesKey("full_screen_enabled")
 
         fun hubColor(routeKey: String) = stringPreferencesKey("hub_color_$routeKey")
         fun hubOptA(routeKey: String) = booleanPreferencesKey("hub_optA_$routeKey")
@@ -85,6 +87,7 @@ class SettingsStore(private val context: Context) {
             desktopUserAgent = prefs[Keys.DESKTOP_UA] ?: false,
             browserHomeUrl = prefs[Keys.BROWSER_HOME] ?: "https://duckduckgo.com",
             savedFilesTreeUri = prefs[Keys.FILES_TREE_URI] ?: "",
+            fullScreenEnabled = prefs[Keys.FULL_SCREEN] ?: true,
         )
     }
 
@@ -111,6 +114,8 @@ class SettingsStore(private val context: Context) {
             settings = load(HubRoute.SETTINGS, d.settings),
             cortana = load(HubRoute.CORTANA, d.cortana),
             video = load(HubRoute.VIDEO, d.video),
+            music = load(HubRoute.MUSIC, d.music),
+            whatsapp = load(HubRoute.WHATSAPP, d.whatsapp),
         )
     }
 
@@ -148,4 +153,5 @@ class SettingsStore(private val context: Context) {
     suspend fun setDesktopUserAgent(value: Boolean) { context.metroDataStore.edit { it[Keys.DESKTOP_UA] = value } }
     suspend fun setBrowserHomeUrl(url: String) { context.metroDataStore.edit { it[Keys.BROWSER_HOME] = url } }
     suspend fun setFilesTreeUri(uri: String) { context.metroDataStore.edit { it[Keys.FILES_TREE_URI] = uri } }
+    suspend fun setFullScreenEnabled(value: Boolean) { context.metroDataStore.edit { it[Keys.FULL_SCREEN] = value } }
 }

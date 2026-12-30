@@ -32,11 +32,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
@@ -108,6 +110,8 @@ fun iconForHub(route: HubRoute): ImageVector = when (route) {
     HubRoute.SETTINGS -> Icons.Default.Settings
     HubRoute.CORTANA -> Icons.Default.Mic
     HubRoute.VIDEO -> Icons.Default.Videocam
+    HubRoute.MUSIC -> Icons.Default.MusicNote
+    HubRoute.WHATSAPP -> Icons.Default.Chat
 }
 
 fun iconForTileTarget(targetType: String, targetValue: String): ImageVector {

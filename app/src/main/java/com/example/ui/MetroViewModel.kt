@@ -93,6 +93,12 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDefaultLauncher = MutableStateFlow(false)
     val isDefaultLauncher: StateFlow<Boolean> = _isDefaultLauncher.asStateFlow()
 
+    private val _isDefaultDialer = MutableStateFlow(false)
+    val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
+
+    private val _isDefaultSms = MutableStateFlow(false)
+    val isDefaultSms: StateFlow<Boolean> = _isDefaultSms.asStateFlow()
+
     private val _defaultLauncherLabel = MutableStateFlow("")
     val defaultLauncherLabel: StateFlow<String> = _defaultLauncherLabel.asStateFlow()
 
@@ -105,6 +111,9 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingVideoUrl = MutableStateFlow<String?>(null)
     val pendingVideoUrl: StateFlow<String?> = _pendingVideoUrl.asStateFlow()
 
+    private val _pendingAudioUri = MutableStateFlow<Uri?>(null)
+    val pendingAudioUri: StateFlow<Uri?> = _pendingAudioUri.asStateFlow()
+
     private val _pendingCortanaPrompt = MutableStateFlow<String?>(null)
     val pendingCortanaPrompt: StateFlow<String?> = _pendingCortanaPrompt.asStateFlow()
 
@@ -115,7 +124,8 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 val existing = tiles.value
                 val toAdd = defaultStartTiles().filter { def ->
-                    (def.id == "hub_cortana" || def.id == "hub_video") && existing.none { it.id == def.id }
+                    def.id in setOf("hub_cortana", "hub_video", "hub_music", "hub_whatsapp") &&
+                        existing.none { it.id == def.id }
                 }
                 if (toAdd.isNotEmpty()) {
                     db.tileDao().upsertAll(toAdd)
@@ -152,6 +162,8 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshLauncherStatus() {
         _isDefaultLauncher.value = DefaultLauncherHelper.isDefaultLauncher(appContext)
+        _isDefaultDialer.value = DefaultLauncherHelper.isDefaultDialer(appContext)
+        _isDefaultSms.value = DefaultLauncherHelper.isDefaultSms(appContext)
         _defaultLauncherLabel.value = DefaultLauncherHelper.getCurrentDefaultLauncherLabel(appContext)
     }
 
@@ -198,6 +210,15 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumePendingVideoUrl() {
         _pendingVideoUrl.value = null
+    }
+
+    fun openAudioUri(uri: Uri) {
+        _pendingAudioUri.value = uri
+        navigateTo(HubRoute.MUSIC)
+    }
+
+    fun consumePendingAudioUri() {
+        _pendingAudioUri.value = null
     }
 
     fun askCortana(prompt: String) {
@@ -518,6 +539,7 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     fun setSavedFilesTreeUri(uri: String) = viewModelScope.launch { settingsStore.setFilesTreeUri(uri) }
     fun setUnifiedTileColors(v: Boolean) = viewModelScope.launch { settingsStore.setUnifiedTileColors(v) }
     fun setShowBatteryPercent(v: Boolean) = viewModelScope.launch { settingsStore.setShowBatteryPercent(v) }
+    fun setFullScreenEnabled(v: Boolean) = viewModelScope.launch { settingsStore.setFullScreenEnabled(v) }
 
     fun updateHubConfig(route: HubRoute, config: HubAppConfig) = viewModelScope.launch {
         settingsStore.saveHubConfig(route, config)

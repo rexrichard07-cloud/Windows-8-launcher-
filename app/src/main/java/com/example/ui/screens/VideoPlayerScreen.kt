@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -9,12 +10,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -56,12 +60,17 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +78,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.DeviceVideoItem
+import com.example.data.MediaLibraryLoader
+import com.example.data.SystemActionsHelper
 import com.example.ui.components.MetroEmptyState
 import com.example.ui.components.MetroHubHeader
 import com.example.ui.components.MetroPrimaryButton
@@ -76,6 +88,7 @@ import com.example.ui.components.MetroSectionHeading
 import com.example.ui.components.contentColorFor
 import com.example.ui.theme.LocalMetroExtras
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 data class RecentVideoItem(
@@ -113,14 +126,21 @@ fun VideoPlayerScreen(
     onOpenHubSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
+    val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=library, 1=player, 2=open / url, 3=recent
     var activeUri by remember { mutableStateOf<Uri?>(null) }
     var activeTitle by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var isFullscreen by remember { mutableStateOf(false) }
+
+    var hasVideoPermission by remember { mutableStateOf(MediaLibraryLoader.hasVideoPermission(context)) }
+    var permissionRequestedOnce by remember { mutableStateOf(false) }
+    var deviceVideos by remember { mutableStateOf<List<DeviceVideoItem>>(emptyList()) }
+    var isScanning by remember { mutableStateOf(false) }
 
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -134,16 +154,32 @@ fun VideoPlayerScreen(
 
     val recentVideos = remember { mutableStateListOf<RecentVideoItem>() }
 
+    fun scanVideos() {
+        scope.launch {
+            isScanning = true
+            deviceVideos = MediaLibraryLoader.loadAllVideos(context)
+            isScanning = false
+        }
+    }
+
     fun loadVideo(uri: Uri, title: String, isStream: Boolean) {
         activeUri = uri
         activeTitle = title
         errorMessage = null
         positionMs = 0
         durationMs = 0
-        selectedTab = 0
+        selectedTab = 1
         val uriStr = uri.toString()
         recentVideos.removeAll { it.uriString == uriStr }
         recentVideos.add(0, RecentVideoItem(title, uriStr, isStream))
+    }
+
+    val videoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasVideoPermission = granted
+        permissionRequestedOnce = true
+        if (granted) scanVideos()
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -159,6 +195,16 @@ fun VideoPlayerScreen(
     ) { uri ->
         if (uri != null) {
             loadVideo(uri, labelForVideoUri(uri), false)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        hasVideoPermission = MediaLibraryLoader.hasVideoPermission(context)
+        if (hasVideoPermission) {
+            scanVideos()
+        } else if (!permissionRequestedOnce) {
+            permissionRequestedOnce = true
+            videoPermissionLauncher.launch(MediaLibraryLoader.videoPermission())
         }
     }
 
@@ -260,17 +306,96 @@ fun VideoPlayerScreen(
     Column(modifier = Modifier.fillMaxSize().background(cs.background)) {
         MetroHubHeader(
             appTitle = "video",
-            tabs = listOf("player", "open / url", "recent"),
+            tabs = listOf("library", "player", "open / url", "recent"),
             selectedTab = selectedTab,
             onTabSelected = { selectedTab = it },
             onBack = onBack,
             accentOverride = hubColor,
             showBatteryPercent = showBatteryPercent,
             onOpenHubSettings = onOpenHubSettings,
+            trailing = {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable {
+                            if (MediaLibraryLoader.hasVideoPermission(context)) {
+                                hasVideoPermission = true
+                                scanVideos()
+                            } else {
+                                videoPermissionLauncher.launch(MediaLibraryLoader.videoPermission())
+                            }
+                        }
+                        .semantics { contentDescription = "Rescan device videos" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
+                }
+            },
         )
 
         when (selectedTab) {
             0 -> {
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    if (!hasVideoPermission) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp)
+                                .border(1.dp, hubColor)
+                                .background(cs.surfaceVariant)
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Read all videos on this phone", style = MaterialTheme.typography.headlineSmall, color = cs.onBackground)
+                            Text(
+                                "Allow video access so the built-in Video player automatically finds and plays every video stored on your Android phone.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extras.subtleText,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MetroPrimaryButton(
+                                    text = "allow videos",
+                                    accentColor = hubColor,
+                                    onClick = { videoPermissionLauncher.launch(MediaLibraryLoader.videoPermission()) },
+                                    modifier = Modifier.weight(1f).testTag("video_grant_permission_button"),
+                                )
+                                MetroPrimaryButton(
+                                    text = "pick video",
+                                    filled = false,
+                                    onClick = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("video_pick_button"),
+                                )
+                            }
+                        }
+                    } else if (isScanning) {
+                        Text("Scanning phone videos...", style = MaterialTheme.typography.bodyMedium, color = extras.subtleText, modifier = Modifier.padding(16.dp))
+                    } else if (deviceVideos.isEmpty()) {
+                        MetroEmptyState(
+                            icon = Icons.Default.VideoLibrary,
+                            title = "No videos found",
+                            subtitle = "Videos saved on your device will automatically appear here. You can also stream a link in Open / URL.",
+                        )
+                    } else {
+                        MetroSectionHeading("All videos on phone (${deviceVideos.size})")
+                        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                            items(deviceVideos, key = { it.id }) { item ->
+                                DeviceVideoRow(
+                                    item = item,
+                                    hubColor = hubColor,
+                                    onClick = { loadVideo(item.contentUri, item.title, false) },
+                                )
+                                HorizontalDivider(color = extras.borderColor)
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
                 if (activeUri == null) {
                     Column(
                         modifier = Modifier
@@ -282,7 +407,7 @@ fun VideoPlayerScreen(
                         MetroEmptyState(
                             icon = Icons.Default.VideoLibrary,
                             title = "Built-in video player",
-                            subtitle = "Pick a video from your device or paste a direct stream link to watch right here.",
+                            subtitle = "Select a video from your device library or paste a direct stream link to watch right here.",
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(
@@ -290,19 +415,15 @@ fun VideoPlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             MetroPrimaryButton(
-                                text = "pick video",
+                                text = "device videos",
                                 accentColor = hubColor,
-                                onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                    )
-                                },
-                                modifier = Modifier.weight(1f).testTag("video_pick_button"),
+                                onClick = { selectedTab = 0 },
+                                modifier = Modifier.weight(1f),
                             )
                             MetroPrimaryButton(
                                 text = "stream url",
                                 accentColor = cs.surfaceVariant,
-                                onClick = { selectedTab = 1 },
+                                onClick = { selectedTab = 2 },
                                 modifier = Modifier.weight(1f).testTag("video_open_url_tab"),
                             )
                         }
@@ -401,7 +522,6 @@ fun VideoPlayerScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Timeline scrubber
                         val maxRange = durationMs.coerceAtLeast(1).toFloat()
                         Slider(
                             value = positionMs.coerceIn(0, maxRange.toInt()).toFloat(),
@@ -426,7 +546,6 @@ fun VideoPlayerScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Primary transport controls
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -490,7 +609,6 @@ fun VideoPlayerScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Secondary controls: Mute, Loop, Speed, Fullscreen
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -556,7 +674,7 @@ fun VideoPlayerScreen(
                 }
             }
 
-            1 -> {
+            2 -> {
                 Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                     MetroSectionHeading("Device videos")
                     Row(
@@ -632,7 +750,7 @@ fun VideoPlayerScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Supports direct device videos (no storage permission required) and direct HTTP/HTTPS video streams (.mp4, .webm, .m3u8).",
+                        text = "Supports automatic device video scanning (MediaStore), gallery picker, and direct HTTP/HTTPS video streams (.mp4, .webm, .m3u8).",
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.subtleText,
                     )
@@ -692,6 +810,84 @@ fun VideoPlayerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DeviceVideoRow(
+    item: DeviceVideoItem,
+    hubColor: Color,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val extras = LocalMetroExtras.current
+    val thumb by produceState<Bitmap?>(initialValue = null, key1 = item.id) {
+        value = MediaLibraryLoader.loadVideoThumbnail(context, item)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(104.dp)
+                .height(60.dp)
+                .background(cs.surfaceVariant)
+                .border(1.dp, extras.borderColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb!!.asImageBitmap(),
+                    contentDescription = "Thumbnail for ${item.title}",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = hubColor, modifier = Modifier.size(26.dp))
+            }
+            if (item.durationMs > 0L) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = formatDurationMs(item.durationMs.toInt()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = cs.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = buildString {
+                append(item.folder)
+                if (item.width > 0 && item.height > 0) append(" · ${item.width}x${item.height}")
+                if (item.sizeBytes > 0L) append(" · ${SystemActionsHelper.formatBytes(item.sizeBytes)}")
+            }
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.subtleText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

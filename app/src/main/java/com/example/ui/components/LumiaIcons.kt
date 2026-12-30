@@ -45,6 +45,8 @@ fun LumiaHubIcon(
             HubRoute.SETTINGS -> drawLumiaSettings(tint)
             HubRoute.CORTANA -> drawRingAssistantIcon(tint)
             HubRoute.VIDEO -> drawVideoFrameIcon(tint)
+            HubRoute.MUSIC -> drawMusicNoteIcon(tint)
+            HubRoute.WHATSAPP -> drawChatCallBubbleIcon(tint, cutoutColor)
             HubRoute.HOME -> drawLumiaWindowsFlag(tint)
         }
     }
@@ -400,3 +402,52 @@ private fun DrawScope.drawVideoFrameIcon(tint: Color) {
     }
     drawPath(play, color = tint)
 }
+
+private fun DrawScope.drawMusicNoteIcon(tint: Color) {
+    val w = size.width
+    val h = size.height
+    val strokeW = w * 0.085f
+    drawLine(tint, Offset(w * 0.36f, h * 0.24f), Offset(w * 0.36f, h * 0.72f), strokeWidth = strokeW, cap = StrokeCap.Butt)
+    drawLine(tint, Offset(w * 0.74f, h * 0.16f), Offset(w * 0.74f, h * 0.64f), strokeWidth = strokeW, cap = StrokeCap.Butt)
+    val beam = Path().apply {
+        moveTo(w * 0.32f, h * 0.24f)
+        lineTo(w * 0.78f, h * 0.15f)
+        lineTo(w * 0.78f, h * 0.27f)
+        lineTo(w * 0.32f, h * 0.36f)
+        close()
+    }
+    drawPath(beam, color = tint)
+    drawCircle(color = tint, radius = w * 0.135f, center = Offset(w * 0.26f, h * 0.74f))
+    drawCircle(color = tint, radius = w * 0.135f, center = Offset(w * 0.64f, h * 0.66f))
+}
+
+private fun DrawScope.drawChatCallBubbleIcon(tint: Color, cutoutColor: Color) {
+    val w = size.width
+    val h = size.height
+    val center = Offset(w * 0.50f, h * 0.48f)
+    val tail = Path().apply {
+        moveTo(w * 0.22f, h * 0.68f)
+        lineTo(w * 0.13f, h * 0.87f)
+        lineTo(w * 0.36f, h * 0.78f)
+        close()
+    }
+    drawPath(tail, color = tint)
+    drawCircle(color = tint, radius = w * 0.34f, center = center)
+    drawCircle(color = cutoutColor, radius = w * 0.26f, center = center)
+    rotate(degrees = -18f, pivot = center) {
+        val handset = Path().apply {
+            moveTo(w * 0.42f, h * 0.33f)
+            lineTo(w * 0.51f, h * 0.33f)
+            lineTo(w * 0.52f, h * 0.43f)
+            lineTo(w * 0.47f, h * 0.44f)
+            lineTo(w * 0.47f, h * 0.53f)
+            lineTo(w * 0.53f, h * 0.54f)
+            lineTo(w * 0.54f, h * 0.63f)
+            lineTo(w * 0.42f, h * 0.63f)
+            cubicTo(w * 0.36f, h * 0.58f, w * 0.36f, h * 0.39f, w * 0.42f, h * 0.33f)
+            close()
+        }
+        drawPath(handset, color = tint)
+    }
+}
+

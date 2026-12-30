@@ -68,6 +68,8 @@ fun SettingsScreen(
     hubColor: Color,
     androidSnapshot: AndroidSystemSnapshot,
     isDefaultLauncher: Boolean,
+    isDefaultDialer: Boolean,
+    isDefaultSms: Boolean,
     currentDefaultLauncherLabel: String,
     onRefreshLauncherStatus: () -> Unit,
     onRefreshAndroidSnapshot: () -> Unit,
@@ -76,6 +78,7 @@ fun SettingsScreen(
     onAccent: (String) -> Unit,
     onUnifiedTileColors: (Boolean) -> Unit,
     onShowBatteryPercent: (Boolean) -> Unit,
+    onFullScreenEnabled: (Boolean) -> Unit,
     onFontChoice: (String) -> Unit,
     onFontScale: (Float) -> Unit,
     onHighContrast: (Boolean) -> Unit,
@@ -423,6 +426,14 @@ fun SettingsScreen(
                         onCheckedChange = onShowMoreTiles,
                         testTag = "toggle_show_more_tiles",
                     )
+                    HorizontalDivider(color = extras.borderColor)
+                    MetroToggleRow(
+                        title = "Full screen immersive mode",
+                        subtitle = "Hides Android system bars so Metro Phone uses the entire display (swipe edge to reveal)",
+                        checked = settings.fullScreenEnabled,
+                        onCheckedChange = onFullScreenEnabled,
+                        testTag = "toggle_full_screen",
+                    )
                 }
 
                 2 -> {
@@ -492,7 +503,76 @@ fun SettingsScreen(
                         onClick = { runCatching { homeRoleLauncher.launch(DefaultLauncherHelper.createHomeSettingsIntent()) } },
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    MetroSectionHeading("Default phone, SMS & music access")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (isDefaultDialer) hubColor else cs.surfaceVariant)
+                                .border(1.dp, if (isDefaultDialer) hubColor else extras.borderColor)
+                                .padding(12.dp),
+                        ) {
+                            Column {
+                                Text("PHONE", style = MaterialTheme.typography.labelSmall, color = if (isDefaultDialer) contentColorFor(hubColor) else hubColor)
+                                Text(
+                                    if (isDefaultDialer) "Default" else "Not default",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isDefaultDialer) contentColorFor(hubColor) else cs.onBackground,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (isDefaultSms) hubColor else cs.surfaceVariant)
+                                .border(1.dp, if (isDefaultSms) hubColor else extras.borderColor)
+                                .padding(12.dp),
+                        ) {
+                            Column {
+                                Text("SMS", style = MaterialTheme.typography.labelSmall, color = if (isDefaultSms) contentColorFor(hubColor) else hubColor)
+                                Text(
+                                    if (isDefaultSms) "Default" else "Not default",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isDefaultSms) contentColorFor(hubColor) else cs.onBackground,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MetroPrimaryButton(
+                        text = if (isDefaultDialer) "phone app is default" else "set as default phone app",
+                        accentColor = hubColor,
+                        onClick = { runCatching { homeRoleLauncher.launch(DefaultLauncherHelper.createRequestDialerIntent(context)) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "set_default_phone_button",
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
+                    MetroPrimaryButton(
+                        text = if (isDefaultSms) "sms app is default" else "set as default sms app",
+                        accentColor = hubColor,
+                        onClick = { runCatching { homeRoleLauncher.launch(DefaultLauncherHelper.createRequestSmsIntent(context)) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "set_default_sms_button",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MetroPrimaryButton(
+                        text = "open android default apps (music)",
+                        filled = false,
+                        onClick = { runCatching { homeRoleLauncher.launch(DefaultLauncherHelper.createDefaultAppsSettingsIntent()) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "open_default_apps_button",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Tip for default Music: open any audio file in Files or a browser and choose Metro Phone → Always.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.subtleText,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     MetroPrimaryButton(
                         text = "reset start tiles to WP8 default",
                         filled = false,

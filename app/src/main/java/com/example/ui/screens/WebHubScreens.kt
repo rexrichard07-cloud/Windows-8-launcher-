@@ -940,6 +940,7 @@ fun FacebookHubScreen(
     val fbTabs = remember {
         listOf(
             "feed" to "https://m.facebook.com/",
+            "log in" to "https://m.facebook.com/login/",
             "friends" to "https://m.facebook.com/friends/",
             "messages" to "https://m.facebook.com/messages/",
             "alerts" to "https://m.facebook.com/notifications.php",
@@ -948,12 +949,14 @@ fun FacebookHubScreen(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var useDesktopUa by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(fbTabs.first().second) }
     var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
+    var statusNotice by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var fileUploadCallback by remember { mutableStateOf<android.webkit.ValueCallback<Array<android.net.Uri>>?>(null) }
 
@@ -962,6 +965,13 @@ fun FacebookHubScreen(
     ) { uris ->
         fileUploadCallback?.onReceiveValue(if (uris.isNullOrEmpty()) null else uris.toTypedArray())
         fileUploadCallback = null
+    }
+
+    fun openFbUrl(url: String, tabIdx: Int? = null) {
+        if (tabIdx != null) selectedTab = tabIdx
+        hasError = false
+        currentUrl = url
+        webViewRef?.loadUrl(url)
     }
 
     BackHandler {
@@ -986,9 +996,7 @@ fun FacebookHubScreen(
             tabs = fbTabs.map { it.first },
             selectedTab = selectedTab,
             onTabSelected = { idx ->
-                selectedTab = idx
-                hasError = false
-                webViewRef?.loadUrl(fbTabs[idx].second)
+                openFbUrl(fbTabs[idx].second, idx)
             },
             onBack = onBack,
             accentOverride = hubColor,
@@ -1015,6 +1023,97 @@ fun FacebookHubScreen(
             },
         )
 
+        // Login options strip for easier sign-in / account switching
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(extras.appBarBg)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .background(hubColor)
+                    .clickable { openFbUrl("https://m.facebook.com/login/", 1) }
+                    .testTag("facebook_login_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("LOG IN", style = MaterialTheme.typography.labelSmall, color = contentColorFor(hubColor), maxLines = 1)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .background(cs.surfaceVariant)
+                    .border(1.dp, extras.borderColor)
+                    .clickable { openFbUrl("https://m.facebook.com/reg/", 1) }
+                    .testTag("facebook_signup_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("SIGN UP", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, maxLines = 1)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .background(cs.surfaceVariant)
+                    .border(1.dp, if (useDesktopUa) hubColor else extras.borderColor)
+                    .clickable {
+                        useDesktopUa = !useDesktopUa
+                        webViewRef?.settings?.userAgentString = if (useDesktopUa) DESKTOP_UA else MOBILE_UA
+                        val target = if (useDesktopUa) "https://www.facebook.com/login/" else "https://m.facebook.com/login/"
+                        openFbUrl(target, 1)
+                        statusNotice = if (useDesktopUa) "Switched to Desktop login mode." else "Switched to Mobile login mode."
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (useDesktopUa) "DESKTOP" else "MOBILE", style = MaterialTheme.typography.labelSmall, color = if (useDesktopUa) hubColor else cs.onBackground, maxLines = 1)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .background(cs.surfaceVariant)
+                    .border(1.dp, extras.borderColor)
+                    .clickable {
+                        runCatching {
+                            val cm = android.webkit.CookieManager.getInstance()
+                            cm.removeAllCookies { cm.flush() }
+                            webViewRef?.clearCache(true)
+                            webViewRef?.clearHistory()
+                        }
+                        openFbUrl("https://m.facebook.com/login/", 1)
+                        statusNotice = "Cleared session. Ready to sign in to another account."
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("SWITCH", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, maxLines = 1)
+            }
+        }
+
+        if (!statusNotice.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(hubColor.copy(alpha = 0.16f))
+                    .border(0.5.dp, hubColor)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(statusNotice.orEmpty(), style = MaterialTheme.typography.bodySmall, color = cs.onBackground, modifier = Modifier.weight(1f))
+                Text(
+                    "OK",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = hubColor,
+                    modifier = Modifier.clickable { statusNotice = null }.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
+        }
+
         if (isLoading) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
@@ -1038,24 +1137,23 @@ fun FacebookHubScreen(
                             domStorageEnabled = true
                             databaseEnabled = true
                             mediaPlaybackRequiresUserGesture = false
+                            javaScriptCanOpenWindowsAutomatically = true
                             useWideViewPort = true
                             loadWithOverviewMode = true
                             builtInZoomControls = true
                             displayZoomControls = false
                             cacheMode = WebSettings.LOAD_DEFAULT
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            userAgentString = MOBILE_UA
+                            userAgentString = if (useDesktopUa) DESKTOP_UA else MOBILE_UA
                         }
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val uri = request?.url ?: return false
                                 val scheme = uri.scheme?.lowercase().orEmpty()
-                                // Stay INSIDE built-in Facebook mode — block Play Store / fb:// redirect traps!
                                 if (scheme == "http" || scheme == "https") {
                                     return false
                                 }
-                                // Silently prevent external app hijack unless user clicks pop-out button
                                 return true
                             }
 
@@ -1146,26 +1244,33 @@ fun FacebookHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(extras.appBarBg)
-                    .height(44.dp)
-                    .padding(horizontal = 16.dp),
+                    .height(48.dp)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).clickable(enabled = canGoBack) { webViewRef?.goBack() },
+                    modifier = Modifier.size(48.dp).clickable(enabled = canGoBack) { webViewRef?.goBack() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Facebook back", tint = if (canGoBack) cs.onBackground else extras.subtleText.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
                 }
                 Text(
-                    text = "built-in mode · ${currentUrl.removePrefix("https://").substringBefore("/")}",
+                    text = "forgot?",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = hubColor,
+                    modifier = Modifier.clickable { openFbUrl("https://m.facebook.com/login/identify/", 1) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                )
+                Text(
+                    text = "built-in · ${currentUrl.removePrefix("https://").substringBefore("/")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = extras.subtleText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 Box(
-                    modifier = Modifier.size(44.dp).clickable(enabled = canGoForward) { webViewRef?.goForward() },
+                    modifier = Modifier.size(48.dp).clickable(enabled = canGoForward) { webViewRef?.goForward() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Facebook forward", tint = if (canGoForward) cs.onBackground else extras.subtleText.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
