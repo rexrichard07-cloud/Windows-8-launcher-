@@ -102,10 +102,24 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     private val _browserPendingUrl = MutableStateFlow<String?>(null)
     val browserPendingUrl: StateFlow<String?> = _browserPendingUrl.asStateFlow()
 
+    private val _pendingVideoUrl = MutableStateFlow<String?>(null)
+    val pendingVideoUrl: StateFlow<String?> = _pendingVideoUrl.asStateFlow()
+
+    private val _pendingCortanaPrompt = MutableStateFlow<String?>(null)
+    val pendingCortanaPrompt: StateFlow<String?> = _pendingCortanaPrompt.asStateFlow()
+
     init {
         viewModelScope.launch {
             if (db.tileDao().count() == 0) {
                 db.tileDao().upsertAll(defaultStartTiles())
+            } else {
+                val existing = tiles.value
+                val toAdd = defaultStartTiles().filter { def ->
+                    (def.id == "hub_cortana" || def.id == "hub_video") && existing.none { it.id == def.id }
+                }
+                if (toAdd.isNotEmpty()) {
+                    db.tileDao().upsertAll(toAdd)
+                }
             }
             if (db.browserDao().bookmarkCount() == 0) {
                 db.browserDao().insertBookmarks(defaultBookmarks())
@@ -175,6 +189,30 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
         val u = _browserPendingUrl.value
         _browserPendingUrl.value = null
         return u
+    }
+
+    fun openVideoUrl(url: String) {
+        _pendingVideoUrl.value = url
+        navigateTo(HubRoute.VIDEO)
+    }
+
+    fun consumePendingVideoUrl() {
+        _pendingVideoUrl.value = null
+    }
+
+    fun askCortana(prompt: String) {
+        _pendingCortanaPrompt.value = prompt
+        navigateTo(HubRoute.CORTANA)
+    }
+
+    fun consumePendingCortanaPrompt() {
+        _pendingCortanaPrompt.value = null
+    }
+
+    fun speakText(text: String) {
+        if (text.isNotBlank()) {
+            speechAnnouncer.speak(text)
+        }
     }
 
     fun feedback(spokenLabel: String? = null) {

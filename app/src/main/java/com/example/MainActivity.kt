@@ -38,6 +38,7 @@ import com.example.ui.components.Wp8CapacitiveNavBar
 import com.example.ui.components.Wp8UniversalSearchOverlay
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.CortanaScreen
 import com.example.ui.screens.ExplorerBrowserScreen
 import com.example.ui.screens.FacebookHubScreen
 import com.example.ui.screens.FilesScreen
@@ -45,6 +46,7 @@ import com.example.ui.screens.HomeAndAppsPager
 import com.example.ui.screens.PhoneScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmsScreen
+import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.MetroPhoneTheme
 import com.example.ui.theme.accentById
@@ -76,6 +78,8 @@ class MainActivity : ComponentActivity() {
             val defaultLauncherLabel by viewModel.defaultLauncherLabel.collectAsStateWithLifecycle()
             val smsPrefill by viewModel.smsPrefillNumber.collectAsStateWithLifecycle()
             val browserPendingUrl by viewModel.browserPendingUrl.collectAsStateWithLifecycle()
+            val pendingVideoUrl by viewModel.pendingVideoUrl.collectAsStateWithLifecycle()
+            val pendingCortanaPrompt by viewModel.pendingCortanaPrompt.collectAsStateWithLifecycle()
 
             var editingHubSettings by remember { mutableStateOf<HubRoute?>(null) }
             var showActionCenter by remember { mutableStateOf(false) }
@@ -178,6 +182,7 @@ class MainActivity : ComponentActivity() {
                                             onRecordHistory = { title, url -> viewModel.recordBrowserHistory(title, url) },
                                             onClearHistory = { viewModel.clearBrowserHistory() },
                                             onToggleDesktopUa = { viewModel.setDesktopUserAgent(it) },
+                                            onPlayInVideoPlayer = { url -> viewModel.openVideoUrl(url) },
                                             onBack = { viewModel.navigateHome() },
                                         )
 
@@ -259,6 +264,31 @@ class MainActivity : ComponentActivity() {
                                             onDesktopUa = { viewModel.setDesktopUserAgent(it) },
                                             onResetTiles = { viewModel.resetTilesToDefault() },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.SETTINGS },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.CORTANA -> CortanaScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.CORTANA, settings.accentId, settings.unifiedTileColors),
+                                            autoSpeak = hubConfigs.cortana.optionA,
+                                            showAnimatedRing = hubConfigs.cortana.optionB,
+                                            voiceEnabled = hubConfigs.cortana.optionC,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            pendingPrompt = pendingCortanaPrompt,
+                                            onConsumePendingPrompt = { viewModel.consumePendingCortanaPrompt() },
+                                            onSpeakReply = { viewModel.speakText(it) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.CORTANA },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.VIDEO -> VideoPlayerScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.VIDEO, settings.accentId, settings.unifiedTileColors),
+                                            autoPlay = hubConfigs.video.optionA,
+                                            defaultLoop = hubConfigs.video.optionB,
+                                            defaultMuted = hubConfigs.video.optionC,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            pendingVideoUrl = pendingVideoUrl,
+                                            onConsumePendingVideoUrl = { viewModel.consumePendingVideoUrl() },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.VIDEO },
                                             onBack = { viewModel.navigateHome() },
                                         )
                                     }
@@ -414,5 +444,15 @@ private fun hubOptionsFor(route: HubRoute, cfg: HubAppConfig): List<Triple<Strin
         Triple("Haptic keypad taps", "Subtle vibration when tapping keys", cfg.optionB),
     )
     HubRoute.SETTINGS -> emptyList()
+    HubRoute.CORTANA -> listOf(
+        Triple("Auto-speak replies", "Read Cortana replies aloud with Text-to-Speech", cfg.optionA),
+        Triple("Animated ring", "Pulse the assistant ring when idle or listening", cfg.optionB),
+        Triple("Voice input", "Enable microphone speech recognition button", cfg.optionC),
+    )
+    HubRoute.VIDEO -> listOf(
+        Triple("Auto-play on open", "Start playback as soon as a video loads", cfg.optionA),
+        Triple("Loop playback", "Replay the active video automatically", cfg.optionB),
+        Triple("Start muted", "Open videos with audio muted by default", cfg.optionC),
+    )
     HubRoute.HOME -> emptyList()
 }

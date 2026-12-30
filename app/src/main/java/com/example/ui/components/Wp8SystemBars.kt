@@ -467,9 +467,11 @@ fun Wp8ActionCenterShade(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(
+                        HubRoute.CORTANA,
                         HubRoute.PHONE,
                         HubRoute.SMS,
                         HubRoute.BROWSER,
+                        HubRoute.VIDEO,
                         HubRoute.FACEBOOK,
                         HubRoute.YOUTUBE,
                         HubRoute.CALENDAR,

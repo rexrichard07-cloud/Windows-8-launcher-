@@ -132,6 +132,7 @@ fun ExplorerBrowserScreen(
     onRecordHistory: (title: String, url: String) -> Unit,
     onClearHistory: () -> Unit,
     onToggleDesktopUa: (Boolean) -> Unit,
+    onPlayInVideoPlayer: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -149,10 +150,24 @@ fun ExplorerBrowserScreen(
     var currentTitle by remember { mutableStateOf(activeTab.title) }
     var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
+    var hasError by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var fileUploadCallback by remember { mutableStateOf<android.webkit.ValueCallback<Array<android.net.Uri>>?>(null) }
+
+    val fileChooserLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(),
+    ) { uris ->
+        fileUploadCallback?.onReceiveValue(if (uris.isNullOrEmpty()) null else uris.toTypedArray())
+        fileUploadCallback = null
+    }
+
+    val isDirectVideoUrl = remember(currentUrl) {
+        val clean = currentUrl.lowercase().substringBefore('?')
+        clean.endsWith(".mp4") || clean.endsWith(".webm") || clean.endsWith(".m3u8") || clean.endsWith(".mov") || clean.endsWith(".mkv")
+    }
 
     fun navigateToUrl(raw: String) {
         val target = normalizeBrowserUrl(raw)
@@ -160,6 +175,7 @@ fun ExplorerBrowserScreen(
         addressText = target
         tabs[activeTabIndex] = activeTab.copy(url = target)
         overlayMode = "none"
+        hasError = false
         webViewRef?.loadUrl(target)
     }
 
@@ -191,6 +207,7 @@ fun ExplorerBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { android.webkit.CookieManager.getInstance().flush() }
             webViewRef?.destroy()
             webViewRef = null
         }
@@ -248,6 +265,17 @@ fun ExplorerBrowserScreen(
                 ) {
                     Icon(Icons.Default.History, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(22.dp))
                 }
+                if (currentUrl.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { SystemActionsHelper.openExternalUrl(context, currentUrl) }
+                            .semantics { contentDescription = "Open page externally" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(19.dp))
+                    }
+                }
             },
         )
 
@@ -271,7 +299,7 @@ fun ExplorerBrowserScreen(
                                 onClick = {
                                     onAddBookmark(currentTitle.ifBlank { currentUrl }, currentUrl)
                                 },
-                                accentColor = BrandExplorerBlue,
+                                accentColor = hubColor,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                             )
                         }
@@ -288,10 +316,10 @@ fun ExplorerBrowserScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(
-                                            modifier = Modifier.size(40.dp).background(BrandExplorerBlue),
+                                            modifier = Modifier.size(40.dp).background(hubColor),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(bm.title.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                            Text(bm.title.take(1).uppercase(), color = contentColorFor(hubColor), style = MaterialTheme.typography.titleMedium)
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -325,7 +353,7 @@ fun ExplorerBrowserScreen(
                                 Text(
                                     text = "CLEAR",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = BrandExplorerBlue,
+                                    color = hubColor,
                                     modifier = Modifier.clickable(onClick = onClearHistory).padding(12.dp),
                                 )
                             }
@@ -368,7 +396,7 @@ fun ExplorerBrowserScreen(
                                     addressText = ""
                                     overlayMode = "none"
                                 },
-                                accentColor = BrandExplorerBlue,
+                                accentColor = hubColor,
                             )
                         }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -378,12 +406,13 @@ fun ExplorerBrowserScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(if (isActive) BrandExplorerBlue else cs.surfaceVariant)
+                                        .background(if (isActive) hubColor else cs.surfaceVariant)
                                         .clickable {
                                             activeTabIndex = idx
                                             currentUrl = t.url
                                             addressText = t.url
                                             overlayMode = "none"
+                                            hasError = false
                                             if (t.url.isNotBlank()) webViewRef?.loadUrl(t.url)
                                         }
                                         .padding(14.dp),
@@ -392,12 +421,12 @@ fun ExplorerBrowserScreen(
                                     Icon(
                                         Icons.Default.Tab,
                                         contentDescription = null,
-                                        tint = if (isActive) Color.White else cs.onBackground,
+                                        tint = if (isActive) contentColorFor(hubColor) else cs.onBackground,
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(t.title, style = MaterialTheme.typography.titleMedium, color = if (isActive) Color.White else cs.onBackground, maxLines = 1)
-                                        Text(t.url.ifBlank { "Speed Dial" }, style = MaterialTheme.typography.bodySmall, color = if (isActive) Color.White.copy(alpha = 0.8f) else extras.subtleText, maxLines = 1)
+                                        Text(t.title, style = MaterialTheme.typography.titleMedium, color = if (isActive) contentColorFor(hubColor) else cs.onBackground, maxLines = 1)
+                                        Text(t.url.ifBlank { "Speed Dial" }, style = MaterialTheme.typography.bodySmall, color = if (isActive) contentColorFor(hubColor).copy(alpha = 0.8f) else extras.subtleText, maxLines = 1)
                                     }
                                     if (tabs.size > 1) {
                                         Box(
@@ -442,22 +471,22 @@ fun ExplorerBrowserScreen(
                                     Box(
                                         modifier = Modifier
                                             .height(104.dp)
-                                            .background(BrandExplorerBlue)
+                                            .background(hubColor)
                                             .clickable { navigateToUrl(bm.url) }
                                             .padding(12.dp),
                                     ) {
                                         Icon(
                                             Icons.Default.Public,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.3f),
+                                            tint = contentColorFor(hubColor).copy(alpha = 0.3f),
                                             modifier = Modifier.size(40.dp).align(Alignment.TopEnd),
                                         )
                                         Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                                            Text(bm.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(bm.title, style = MaterialTheme.typography.titleMedium, color = contentColorFor(hubColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 bm.url.removePrefix("https://").removePrefix("http://").substringBefore("/"),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White.copy(alpha = 0.8f),
+                                                color = contentColorFor(hubColor).copy(alpha = 0.8f),
                                                 maxLines = 1,
                                             )
                                         }
@@ -477,92 +506,173 @@ fun ExplorerBrowserScreen(
                                 Text(
                                     if (desktopUserAgent) "DESKTOP" else "MOBILE",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = BrandExplorerBlue,
+                                    color = hubColor,
                                 )
                             }
                         }
                     } else {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    settings.apply {
-                                        javaScriptEnabled = enableJs
-                                        domStorageEnabled = true
-                                        useWideViewPort = true
-                                        loadWithOverviewMode = true
-                                        builtInZoomControls = true
-                                        displayZoomControls = false
-                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                        userAgentString = if (desktopUserAgent) DESKTOP_UA else MOBILE_UA
-                                    }
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                            val uri = request?.url ?: return false
-                                            if (uri.scheme == "http" || uri.scheme == "https") return false
-                                            SystemActionsHelper.openExternalUrl(ctx, uri.toString())
-                                            return true
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        val cm = android.webkit.CookieManager.getInstance()
+                                        cm.setAcceptCookie(true)
+                                        cm.setAcceptThirdPartyCookies(this, true)
+                                        settings.apply {
+                                            javaScriptEnabled = enableJs
+                                            domStorageEnabled = true
+                                            databaseEnabled = true
+                                            mediaPlaybackRequiresUserGesture = false
+                                            useWideViewPort = true
+                                            loadWithOverviewMode = true
+                                            builtInZoomControls = true
+                                            displayZoomControls = false
+                                            cacheMode = WebSettings.LOAD_DEFAULT
+                                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                            userAgentString = if (desktopUserAgent) DESKTOP_UA else MOBILE_UA
                                         }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                                val uri = request?.url ?: return false
+                                                val scheme = uri.scheme?.lowercase().orEmpty()
+                                                // Stay inside built-in Explorer mode; block external scheme redirects
+                                                if (scheme == "http" || scheme == "https") return false
+                                                return true
+                                            }
 
-                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                            isLoading = true
-                                            url?.let {
-                                                currentUrl = it
-                                                addressText = it
+                                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                                isLoading = true
+                                                hasError = false
+                                                url?.let {
+                                                    currentUrl = it
+                                                    addressText = it
+                                                }
+                                            }
+
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                isLoading = false
+                                                canGoBack = view?.canGoBack() == true
+                                                canGoForward = view?.canGoForward() == true
+                                                val title = view?.title.orEmpty()
+                                                currentTitle = title
+                                                if (!url.isNullOrBlank()) {
+                                                    tabs[activeTabIndex] = tabs[activeTabIndex].copy(title = title.ifBlank { url }, url = url)
+                                                    onRecordHistory(title, url)
+                                                }
+                                                runCatching { android.webkit.CookieManager.getInstance().flush() }
+                                            }
+
+                                            override fun onReceivedError(
+                                                view: WebView?,
+                                                request: WebResourceRequest?,
+                                                error: android.webkit.WebResourceError?,
+                                            ) {
+                                                if (request?.isForMainFrame == true) {
+                                                    hasError = true
+                                                    isLoading = false
+                                                }
                                             }
                                         }
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                progress = newProgress
+                                            }
 
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            isLoading = false
-                                            canGoBack = view?.canGoBack() == true
-                                            canGoForward = view?.canGoForward() == true
-                                            val title = view?.title.orEmpty()
-                                            currentTitle = title
-                                            if (!url.isNullOrBlank()) {
-                                                tabs[activeTabIndex] = tabs[activeTabIndex].copy(title = title.ifBlank { url }, url = url)
-                                                onRecordHistory(title, url)
+                                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                customFullscreenView = view
+                                            }
+
+                                            override fun onHideCustomView() {
+                                                customFullscreenView = null
+                                            }
+
+                                            override fun onShowFileChooser(
+                                                webView: WebView?,
+                                                filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>?,
+                                                fileChooserParams: FileChooserParams?,
+                                            ): Boolean {
+                                                fileUploadCallback?.onReceiveValue(null)
+                                                fileUploadCallback = filePathCallback
+                                                runCatching { fileChooserLauncher.launch("*/*") }
+                                                    .onFailure {
+                                                        fileUploadCallback?.onReceiveValue(null)
+                                                        fileUploadCallback = null
+                                                    }
+                                                return true
                                             }
                                         }
+                                        loadUrl(currentUrl)
+                                        webViewRef = this
                                     }
-                                    webChromeClient = object : WebChromeClient() {
-                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                            progress = newProgress
-                                        }
+                                },
+                                update = { webViewRef = it },
+                            )
 
-                                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                            customFullscreenView = view
-                                        }
-
-                                        override fun onHideCustomView() {
-                                            customFullscreenView = null
-                                        }
-                                    }
-                                    loadUrl(currentUrl)
-                                    webViewRef = this
+                            if (isDirectVideoUrl && !hasError) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(12.dp)
+                                        .background(hubColor)
+                                        .clickable { onPlayInVideoPlayer(currentUrl) }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        text = "PLAY IN VIDEO PLAYER",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = contentColorFor(hubColor),
+                                    )
                                 }
-                            },
-                            update = { webViewRef = it },
-                        )
+                            }
+
+                            if (hasError) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(cs.background)
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text("Unable to load page", style = MaterialTheme.typography.headlineSmall, color = cs.onBackground)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        "Check your Wi-Fi or 4G connection and tap retry to continue in built-in Explorer mode.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = extras.subtleText,
+                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    MetroPrimaryButton(
+                                        text = "retry",
+                                        accentColor = hubColor,
+                                        onClick = {
+                                            hasError = false
+                                            webViewRef?.loadUrl(currentUrl)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Authentic WP8 Bottom Address Bar + Nav Controls
+        // WP8 Bottom Address Bar + Nav Controls (navigationBars inset handled by Wp8CapacitiveNavBar)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(extras.appBarBg)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).clickable(enabled = canGoBack) { webViewRef?.goBack() }
+                    modifier = Modifier.size(48.dp).clickable(enabled = canGoBack) { webViewRef?.goBack() }
                         .semantics { contentDescription = "Browser back" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -571,26 +681,26 @@ fun ExplorerBrowserScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                         .background(cs.background)
                         .border(1.5.dp, extras.borderColor)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (currentUrl.startsWith("https://")) {
-                        Icon(Icons.Default.Lock, contentDescription = "Secure", tint = BrandExplorerBlue, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.Lock, contentDescription = "Secure", tint = hubColor, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         if (addressText.isEmpty()) {
-                            Text("search or enter address", style = MaterialTheme.typography.bodyMedium, color = extras.subtleText, maxLines = 1)
+                            Text("built-in · search or address", style = MaterialTheme.typography.bodyMedium, color = extras.subtleText, maxLines = 1)
                         }
                         BasicTextField(
                             value = addressText,
                             onValueChange = { addressText = it },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onBackground),
-                            cursorBrush = SolidColor(BrandExplorerBlue),
+                            cursorBrush = SolidColor(hubColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = { navigateToUrl(addressText) }),
                             modifier = Modifier.fillMaxWidth().testTag("browser_address_input"),
@@ -598,9 +708,14 @@ fun ExplorerBrowserScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .clickable {
-                                if (currentUrl.isNotBlank()) webViewRef?.reload() else navigateToUrl(addressText)
+                                if (currentUrl.isNotBlank()) {
+                                    hasError = false
+                                    webViewRef?.reload()
+                                } else {
+                                    navigateToUrl(addressText)
+                                }
                             }
                             .semantics { contentDescription = "Refresh or go" },
                         contentAlignment = Alignment.Center,
@@ -609,9 +724,10 @@ fun ExplorerBrowserScreen(
                     }
                 }
                 Box(
-                    modifier = Modifier.size(44.dp).clickable {
+                    modifier = Modifier.size(48.dp).clickable {
                         currentUrl = ""
                         addressText = ""
+                        hasError = false
                         overlayMode = "none"
                     }.semantics { contentDescription = "Speed dial home" },
                     contentAlignment = Alignment.Center,
@@ -619,7 +735,7 @@ fun ExplorerBrowserScreen(
                     Icon(Icons.Default.Home, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
                 }
                 Box(
-                    modifier = Modifier.size(44.dp).clickable {
+                    modifier = Modifier.size(48.dp).clickable {
                         if (currentUrl.isNotBlank()) onAddBookmark(currentTitle.ifBlank { currentUrl }, currentUrl)
                     }.semantics { contentDescription = "Add bookmark" },
                     contentAlignment = Alignment.Center,
@@ -627,7 +743,7 @@ fun ExplorerBrowserScreen(
                     Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
                 }
                 Box(
-                    modifier = Modifier.size(44.dp).clickable {
+                    modifier = Modifier.size(48.dp).clickable {
                         if (currentUrl.isNotBlank()) SystemActionsHelper.shareText(context, currentTitle, currentUrl)
                     }.semantics { contentDescription = "Share link" },
                     contentAlignment = Alignment.Center,
