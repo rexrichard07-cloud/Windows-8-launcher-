@@ -1,0 +1,6 @@
+{
+  "name": "Metro Phone",
+  "description": "Windows Phone 8 Metro launcher with live tiles, Lumia typography, built-in Phone, SMS, Explorer browser, Facebook, YouTube, Calendar, Files, scientific Calculator, accessibility suite, and default launcher controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

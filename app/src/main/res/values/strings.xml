@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Metro Phone</string>
+    <string name="start_title">start</string>
+    <string name="apps_title">apps</string>
+    <string name="cd_all_apps">Open all apps list</string>
+    <string name="cd_back_to_start">Back to start screen</string>
+    <string name="cd_search_apps">Search apps</string>
+    <string name="cd_edit_tiles">Customize start tiles</string>
+    <string name="cd_done_editing">Finish customizing tiles</string>
+    <string name="cd_open_settings">Open settings</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_pin_tile">Pin to start</string>
+    <string name="cd_unpin_tile">Unpin from start</string>
+    <string name="cd_resize_tile">Resize tile</string>
+    <string name="cd_move_up">Move tile up</string>
+    <string name="cd_move_down">Move tile down</string>
+    <string name="hub_phone">phone</string>
+    <string name="hub_sms">messaging</string>
+    <string name="hub_browser">explorer</string>
+    <string name="hub_facebook">facebook</string>
+    <string name="hub_youtube">youtube</string>
+    <string name="hub_calendar">calendar</string>
+    <string name="hub_files">files</string>
+    <string name="hub_calculator">calculator</string>
+    <string name="hub_settings">settings</string>
+    <string name="hub_cortana">cortana</string>
+    <string name="hub_video">video</string>
+</resources>
