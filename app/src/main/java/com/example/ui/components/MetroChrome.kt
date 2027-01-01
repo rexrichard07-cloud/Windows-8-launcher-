@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
@@ -112,6 +114,8 @@ fun iconForHub(route: HubRoute): ImageVector = when (route) {
     HubRoute.VIDEO -> Icons.Default.Videocam
     HubRoute.MUSIC -> Icons.Default.MusicNote
     HubRoute.WHATSAPP -> Icons.Default.Chat
+    HubRoute.CONTACTS -> Icons.Default.People
+    HubRoute.NOTIFICATIONS -> Icons.Default.Notifications
 }
 
 fun iconForTileTarget(targetType: String, targetValue: String): ImageVector {
@@ -366,6 +370,7 @@ fun MetroPrimaryButton(
     enabled: Boolean = true,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     testTag: String = "",
+    icon: ImageVector? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
@@ -389,10 +394,20 @@ fun MetroPrimaryButton(
             .height(48.dp)
             .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
     ) {
-        Box(
+        Row(
             modifier = Modifier.padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             Text(
                 text = text.lowercase(),
                 style = MaterialTheme.typography.titleMedium,

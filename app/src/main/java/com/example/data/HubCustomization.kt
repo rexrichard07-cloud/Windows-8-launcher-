@@ -52,6 +52,7 @@ data class HubAppConfig(
 data class AllHubConfigs(
     val phone: HubAppConfig = HubAppConfig(optionA = true /* DTMF tones */, optionB = false /* Show SIM text */, optionC = false /* Direct call */),
     val sms: HubAppConfig = HubAppConfig(optionA = true /* Show timestamps */, optionB = false /* Outlined bubbles */, choice = "24h"),
+    val contacts: HubAppConfig = HubAppConfig(optionA = true /* Show favorites first */, optionB = true /* Show photos */),
     val browser: HubAppConfig = HubAppConfig(optionA = true /* JavaScript */, optionB = false /* Desktop UA */, optionC = true /* Progress bar */),
     val facebook: HubAppConfig = HubAppConfig(optionA = true /* Show nav bar */, optionB = false /* Compact header */),
     val youtube: HubAppConfig = HubAppConfig(optionA = true /* Autoplay */, optionB = false /* Compact header */, choice = "home"),
@@ -63,10 +64,12 @@ data class AllHubConfigs(
     val video: HubAppConfig = HubAppConfig(optionA = true /* Auto-play on load */, optionB = false /* Loop video */, optionC = false /* Start muted */),
     val music: HubAppConfig = HubAppConfig(optionA = true /* Auto-play next track */, optionB = false /* Shuffle */, optionC = false /* Repeat all */),
     val whatsapp: HubAppConfig = HubAppConfig(optionA = true /* Show nav bar */, optionB = true /* Desktop Web mode */),
+    val notifications: HubAppConfig = HubAppConfig(optionA = true /* Show timestamps */),
 ) {
     fun forHub(route: HubRoute): HubAppConfig = when (route) {
         HubRoute.PHONE -> phone
         HubRoute.SMS -> sms
+        HubRoute.CONTACTS -> contacts
         HubRoute.BROWSER -> browser
         HubRoute.FACEBOOK -> facebook
         HubRoute.YOUTUBE -> youtube
@@ -78,6 +81,7 @@ data class AllHubConfigs(
         HubRoute.VIDEO -> video
         HubRoute.MUSIC -> music
         HubRoute.WHATSAPP -> whatsapp
+        HubRoute.NOTIFICATIONS -> notifications
         HubRoute.HOME -> HubAppConfig()
     }
 
@@ -93,6 +97,7 @@ data class AllHubConfigs(
     fun withHub(route: HubRoute, config: HubAppConfig): AllHubConfigs = when (route) {
         HubRoute.PHONE -> copy(phone = config)
         HubRoute.SMS -> copy(sms = config)
+        HubRoute.CONTACTS -> copy(contacts = config)
         HubRoute.BROWSER -> copy(browser = config)
         HubRoute.FACEBOOK -> copy(facebook = config)
         HubRoute.YOUTUBE -> copy(youtube = config)
@@ -104,6 +109,7 @@ data class AllHubConfigs(
         HubRoute.VIDEO -> copy(video = config)
         HubRoute.MUSIC -> copy(music = config)
         HubRoute.WHATSAPP -> copy(whatsapp = config)
+        HubRoute.NOTIFICATIONS -> copy(notifications = config)
         HubRoute.HOME -> this
     }
 
@@ -111,6 +117,7 @@ data class AllHubConfigs(
         fun defaultColorIdFor(route: HubRoute): String = when (route) {
             HubRoute.PHONE -> "red"
             HubRoute.SMS -> "red"
+            HubRoute.CONTACTS -> "amber"
             HubRoute.BROWSER -> "red"
             HubRoute.FACEBOOK -> "cobalt"
             HubRoute.YOUTUBE -> "crimson"
@@ -122,6 +129,7 @@ data class AllHubConfigs(
             HubRoute.VIDEO -> "crimson"
             HubRoute.MUSIC -> "magenta"
             HubRoute.WHATSAPP -> "emerald"
+            HubRoute.NOTIFICATIONS -> "teal"
             HubRoute.HOME -> "red"
         }
     }

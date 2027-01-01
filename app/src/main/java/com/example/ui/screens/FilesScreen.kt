@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,16 +26,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,21 +61,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.data.SystemActionsHelper
 import com.example.ui.components.MetroApplicationBar
 import com.example.ui.components.MetroBarAction
 import com.example.ui.components.MetroEmptyState
 import com.example.ui.components.MetroHubHeader
 import com.example.ui.components.MetroPrimaryButton
-import com.example.ui.components.MetroSectionHeading
 import com.example.ui.theme.BrandFilesAmber
 import com.example.ui.theme.LocalMetroExtras
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class SafDocItem(
     val uri: Uri,
@@ -74,12 +90,21 @@ private data class SafDocItem(
     val isDirectory: Boolean,
 )
 
+private enum class FileSortMode(val label: String) {
+    NAME("Name"),
+    SIZE("Size"),
+    DATE("Date");
+    fun next(): FileSortMode = entries[(ordinal + 1) % entries.size]
+}
+
 @Composable
 fun FilesScreen(
     savedTreeUri: String,
     hubColor: Color = BrandFilesAmber,
     showHiddenFiles: Boolean = false,
     showBatteryPercent: Boolean = false,
+    onOpenAudioUri: (Uri) -> Unit = {},
+    onOpenVideoUrl: (String) -> Unit = {},
     onOpenHubSettings: () -> Unit = {},
     onSaveTreeUri: (String) -> Unit,
     onBack: () -> Unit,
@@ -90,16 +115,22 @@ fun FilesScreen(
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: workspace, 1: device folder (SAF), 2: storage
     val rootWorkspace = remember { SystemActionsHelper.getAppWorkspaceDir(context) }
     var currentDir by remember { mutableStateOf(rootWorkspace) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(FileSortMode.NAME) }
+    var clipboardFile by remember { mutableStateOf<Pair<File, Boolean>?>(null) } // (file, isMove)
 
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
+    var renamingFile by remember { mutableStateOf<File?>(null) }
+    var deletingFile by remember { mutableStateOf<File?>(null) }
     var viewingFile by remember { mutableStateOf<File?>(null) }
-
+    var viewingImageUri by remember { mutableStateOf<Uri?>(null) }
     var safItems by remember { mutableStateOf<List<SafDocItem>>(emptyList()) }
+    val fmt = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -118,11 +149,11 @@ fun FilesScreen(
 
     LaunchedEffect(savedTreeUri) {
         if (savedTreeUri.isNotBlank()) {
-            val treeUri = Uri.parse(savedTreeUri)
-            val result = mutableListOf<SafDocItem>()
-            runCatching {
+            safItems = runCatching {
+                val treeUri = Uri.parse(savedTreeUri)
                 val docId = DocumentsContract.getTreeDocumentId(treeUri)
                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                val list = mutableListOf<SafDocItem>()
                 context.contentResolver.query(
                     childrenUri,
                     arrayOf(
@@ -134,16 +165,16 @@ fun FilesScreen(
                     null,
                     null,
                     null,
-                )?.use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getString(0) ?: continue
-                        val name = cursor.getString(1) ?: "Unnamed"
-                        val mime = cursor.getString(2) ?: "application/octet-stream"
-                        val size = if (cursor.isNull(3)) 0L else cursor.getLong(3)
-                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                        result.add(
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: "Unnamed"
+                        val mime = c.getString(2) ?: ""
+                        val size = c.getLong(3)
+                        val itemUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                        list.add(
                             SafDocItem(
-                                uri = docUri,
+                                uri = itemUri,
                                 name = name,
                                 mimeType = mime,
                                 sizeBytes = size,
@@ -152,32 +183,32 @@ fun FilesScreen(
                         )
                     }
                 }
-            }
-            safItems = result.sortedWith(compareByDescending<SafDocItem> { it.isDirectory }.thenBy { it.name.lowercase() })
+                list.sortedWith(compareByDescending<SafDocItem> { it.isDirectory }.thenBy { it.name.lowercase() })
+            }.getOrDefault(emptyList())
         }
     }
 
-    val localFiles = remember(currentDir, refreshTrigger, showHiddenFiles) {
-        (currentDir.listFiles()?.toList() ?: emptyList())
+    val files = remember(currentDir, refreshTrigger, showHiddenFiles, searchQuery, sortMode) {
+        val raw = currentDir.listFiles().orEmpty()
             .filter { showHiddenFiles || !it.name.startsWith(".") }
-            .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+            .filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) }
+        val sorted = when (sortMode) {
+            FileSortMode.NAME -> raw.sortedBy { it.name.lowercase() }
+            FileSortMode.SIZE -> raw.sortedByDescending { it.length() }
+            FileSortMode.DATE -> raw.sortedByDescending { it.lastModified() }
+        }
+        sorted.sortedByDescending { it.isDirectory }
     }
 
-    val storageStats = remember { SystemActionsHelper.readStorageStats() }
+    val storage = remember(refreshTrigger) { SystemActionsHelper.readStorageStats() }
 
     Column(modifier = Modifier.fillMaxSize().background(cs.background)) {
         MetroHubHeader(
             appTitle = "files",
-            tabs = listOf("workspace", "device", "storage"),
+            tabs = listOf("workspace", "device folder", "storage"),
             selectedTab = selectedTab,
             onTabSelected = { selectedTab = it },
-            onBack = {
-                if (selectedTab == 0 && currentDir != rootWorkspace) {
-                    currentDir = currentDir.parentFile ?: rootWorkspace
-                } else {
-                    onBack()
-                }
-            },
+            onBack = onBack,
             accentOverride = hubColor,
             showBatteryPercent = showBatteryPercent,
             onOpenHubSettings = onOpenHubSettings,
@@ -186,93 +217,120 @@ fun FilesScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (selectedTab) {
                 0 -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    Column(modifier = Modifier.fillMaxSize()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (currentDir != rootWorkspace) {
-                                Box(
-                                    modifier = Modifier.size(48.dp).clickable {
-                                        currentDir = currentDir.parentFile ?: rootWorkspace
-                                    }.semantics { contentDescription = "Parent folder" },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = cs.onBackground)
-                                }
-                            }
-                            Text(
-                                text = currentDir.relativeToOrNull(rootWorkspace)?.path?.ifBlank { "metro_files/" } ?: "metro_files/",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = BrandFilesAmber,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search files") },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("files_search"),
                             )
+                            IconButton(onClick = { sortMode = sortMode.next() }) {
+                                Icon(Icons.Default.Sort, contentDescription = "Sort: ${sortMode.label}", tint = hubColor)
+                            }
                         }
 
-                        if (localFiles.isEmpty()) {
+                        if (currentDir != rootWorkspace || clipboardFile != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(cs.surfaceVariant)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (currentDir != rootWorkspace) {
+                                        IconButton(onClick = { currentDir = currentDir.parentFile ?: rootWorkspace }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up folder", tint = hubColor)
+                                        }
+                                    }
+                                    Text(
+                                        "${currentDir.name} · Sort: ${sortMode.label}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.onBackground,
+                                    )
+                                }
+                                clipboardFile?.let { (src, isMove) ->
+                                    TextButton(
+                                        onClick = {
+                                            val dest = File(currentDir, src.name)
+                                            if (src.absolutePath != dest.absolutePath) {
+                                                runCatching {
+                                                    if (isMove) src.renameTo(dest) else src.copyRecursively(dest, overwrite = true)
+                                                }
+                                                clipboardFile = null
+                                                refreshTrigger++
+                                            }
+                                        },
+                                    ) {
+                                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (isMove) "MOVE HERE" else "PASTE", color = hubColor)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (files.isEmpty()) {
                             MetroEmptyState(
-                                icon = Icons.Default.FolderOpen,
+                                icon = Icons.Default.Folder,
                                 title = "Empty folder",
-                                subtitle = "Create a note or folder using the app bar below.",
+                                subtitle = "Create a note or folder using the bottom bar, or browse Downloads via Device Folder.",
                             )
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 16.dp),
-                            ) {
-                                items(localFiles, key = { it.absolutePath }) { file ->
+                            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                items(files, key = { it.absolutePath }) { f ->
+                                    val ext = f.extension.lowercase()
+                                    val icon = when {
+                                        f.isDirectory -> Icons.Default.Folder
+                                        ext in setOf("jpg", "jpeg", "png", "webp", "gif") -> Icons.Default.Image
+                                        ext in setOf("mp3", "wav", "m4a", "flac", "ogg") -> Icons.Default.AudioFile
+                                        ext in setOf("mp4", "mkv", "webm", "avi", "mov") -> Icons.Default.VideoFile
+                                        else -> Icons.Default.Description
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                if (file.isDirectory) {
-                                                    currentDir = file
-                                                } else {
-                                                    viewingFile = file
+                                                when {
+                                                    f.isDirectory -> currentDir = f
+                                                    ext in setOf("jpg", "jpeg", "png", "webp", "gif") -> viewingImageUri = Uri.fromFile(f)
+                                                    ext in setOf("mp3", "wav", "m4a", "flac", "ogg") -> onOpenAudioUri(Uri.fromFile(f))
+                                                    ext in setOf("mp4", "mkv", "webm", "avi", "mov") -> onOpenVideoUrl(Uri.fromFile(f).toString())
+                                                    else -> viewingFile = f
                                                 }
                                             }
-                                            .padding(vertical = 10.dp),
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(44.dp).background(if (file.isDirectory) BrandFilesAmber else cs.surfaceVariant),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.Default.Description,
-                                                contentDescription = null,
-                                                tint = if (file.isDirectory) Color.Black else cs.onBackground,
-                                            )
-                                        }
+                                        Icon(icon, contentDescription = null, tint = if (f.isDirectory) hubColor else cs.onBackground, modifier = Modifier.size(26.dp))
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(file.name, style = MaterialTheme.typography.titleMedium, color = cs.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(f.name, style = MaterialTheme.typography.titleMedium, color = cs.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                if (file.isDirectory) "${file.listFiles()?.size ?: 0} items" else SystemActionsHelper.formatBytes(file.length()),
+                                                "${if (f.isDirectory) "Folder" else SystemActionsHelper.formatBytes(f.length())} · ${fmt.format(Date(f.lastModified()))}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = extras.subtleText,
                                             )
                                         }
-                                        if (!file.isDirectory) {
-                                            Box(
-                                                modifier = Modifier.size(48.dp).clickable {
-                                                    val text = runCatching { file.readText() }.getOrDefault("")
-                                                    SystemActionsHelper.shareText(context, file.name, text)
-                                                }.semantics { contentDescription = "Share ${file.name}" },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(Icons.Default.Share, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
-                                            }
+                                        IconButton(onClick = { clipboardFile = f to false }) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = extras.subtleText, modifier = Modifier.size(18.dp))
                                         }
-                                        Box(
-                                            modifier = Modifier.size(48.dp).clickable {
-                                                runCatching { file.deleteRecursively() }
-                                                refreshTrigger++
-                                            }.semantics { contentDescription = "Delete ${file.name}" },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = extras.subtleText, modifier = Modifier.size(20.dp))
+                                        IconButton(onClick = { clipboardFile = f to true }) {
+                                            Icon(Icons.Default.DriveFileMove, contentDescription = "Move", tint = extras.subtleText, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(onClick = { renamingFile = f }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Rename", tint = extras.subtleText, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(onClick = { deletingFile = f }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = cs.error, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     HorizontalDivider(color = extras.borderColor)
@@ -283,61 +341,56 @@ fun FilesScreen(
                 }
 
                 1 -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetroPrimaryButton(
-                            text = if (savedTreeUri.isBlank()) "link device folder" else "change linked folder",
+                            text = if (savedTreeUri.isBlank()) "Link Downloads / Device Folder" else "Change Linked Folder",
+                            icon = Icons.Default.FolderOpen,
                             onClick = { folderPickerLauncher.launch(null) },
-                            accentColor = BrandFilesAmber,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            modifier = Modifier.testTag("files_link_folder"),
                         )
-                        if (savedTreeUri.isBlank()) {
+                        if (safItems.isEmpty()) {
                             MetroEmptyState(
                                 icon = Icons.Default.FolderOpen,
                                 title = "No folder linked",
-                                subtitle = "Link Downloads, Documents, or any folder safely using Android's zero-permission folder picker.",
-                            )
-                        } else if (safItems.isEmpty()) {
-                            MetroEmptyState(
-                                icon = Icons.Default.Folder,
-                                title = "No items in folder",
-                                subtitle = "The linked folder appears empty or permission expired.",
+                                subtitle = "Use Android's secure Storage Access Framework to browse Downloads or any folder on your phone.",
                             )
                         } else {
-                            LazyColumn {
+                            LazyColumn(modifier = Modifier.weight(1f)) {
                                 items(safItems, key = { it.uri.toString() }) { doc ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                if (!doc.isDirectory) {
-                                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                        setDataAndType(doc.uri, doc.mimeType)
-                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                when {
+                                                    doc.mimeType.startsWith("image/") -> viewingImageUri = doc.uri
+                                                    doc.mimeType.startsWith("audio/") -> onOpenAudioUri(doc.uri)
+                                                    doc.mimeType.startsWith("video/") -> onOpenVideoUrl(doc.uri.toString())
+                                                    else -> runCatching {
+                                                        val i = Intent(Intent.ACTION_VIEW, doc.uri).apply {
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(i)
                                                     }
-                                                    runCatching { context.startActivity(intent) }
                                                 }
                                             }
                                             .padding(vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(44.dp).background(if (doc.isDirectory) BrandFilesAmber else cs.surfaceVariant),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = if (doc.isDirectory) Icons.Default.Folder else Icons.Default.Description,
-                                                contentDescription = null,
-                                                tint = if (doc.isDirectory) Color.Black else cs.onBackground,
-                                            )
-                                        }
+                                        Icon(
+                                            when {
+                                                doc.isDirectory -> Icons.Default.Folder
+                                                doc.mimeType.startsWith("image/") -> Icons.Default.Image
+                                                doc.mimeType.startsWith("audio/") -> Icons.Default.AudioFile
+                                                doc.mimeType.startsWith("video/") -> Icons.Default.VideoFile
+                                                else -> Icons.Default.Description
+                                            },
+                                            contentDescription = null,
+                                            tint = if (doc.isDirectory) hubColor else cs.onBackground,
+                                        )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(doc.name, style = MaterialTheme.typography.titleMedium, color = cs.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                if (doc.isDirectory) "Folder" else "${SystemActionsHelper.formatBytes(doc.sizeBytes)} · ${doc.mimeType.substringAfter("/")}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = extras.subtleText,
-                                            )
+                                            Text(if (doc.isDirectory) "Folder" else SystemActionsHelper.formatBytes(doc.sizeBytes), style = MaterialTheme.typography.bodySmall, color = extras.subtleText)
                                         }
                                     }
                                     HorizontalDivider(color = extras.borderColor)
@@ -347,47 +400,35 @@ fun FilesScreen(
                     }
                 }
 
-                2 -> {
-                    val ratio = (storageStats.usedBytes.toFloat() / storageStats.totalBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                else -> {
+                    val ratio = (storage.usedBytes.toFloat() / storage.totalBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        MetroSectionHeading("Internal storage")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Storage, contentDescription = null, tint = BrandFilesAmber, modifier = Modifier.size(36.dp))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    "${SystemActionsHelper.formatBytes(storageStats.usedBytes)} used",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = cs.onBackground,
-                                )
-                                Text(
-                                    "${SystemActionsHelper.formatBytes(storageStats.freeBytes)} free of ${SystemActionsHelper.formatBytes(storageStats.totalBytes)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = extras.subtleText,
-                                )
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.Storage, contentDescription = null, tint = hubColor, modifier = Modifier.size(32.dp))
+                            Text("Internal Storage", style = MaterialTheme.typography.headlineSmall, color = cs.onBackground)
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(18.dp)
-                                .background(cs.surfaceVariant)
-                                .border(1.dp, extras.borderColor),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(ratio)
-                                    .height(18.dp)
-                                    .background(BrandFilesAmber),
-                            )
-                        }
+                        LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth().height(10.dp), color = hubColor)
                         Text(
-                            text = "${(ratio * 100).toInt()}% utilized",
-                            style = MaterialTheme.typography.labelLarge,
+                            "${SystemActionsHelper.formatBytes(storage.usedBytes)} used of ${SystemActionsHelper.formatBytes(storage.totalBytes)}",
+                            style = MaterialTheme.typography.titleMedium,
                             color = cs.onBackground,
+                        )
+                        Text(
+                            "Available: ${SystemActionsHelper.formatBytes(storage.freeBytes)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extras.subtleText,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        MetroPrimaryButton(
+                            text = "Open Downloads via Android",
+                            icon = Icons.Default.FolderOpen,
+                            onClick = {
+                                val dlUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload")
+                                folderPickerLauncher.launch(dlUri)
+                            },
                         )
                     }
                 }
@@ -396,83 +437,132 @@ fun FilesScreen(
 
         MetroApplicationBar(
             primaryActions = listOf(
-                MetroBarAction("new note", Icons.Default.Add) { showNewFileDialog = true },
+                MetroBarAction("note", Icons.Default.Add) { showNewFileDialog = true },
                 MetroBarAction("folder", Icons.Default.CreateNewFolder) { showNewFolderDialog = true },
+                MetroBarAction("open", Icons.Default.FolderOpen) { folderPickerLauncher.launch(null) },
             ),
         )
     }
 
     if (showNewFileDialog) {
-        var name by remember { mutableStateOf("Note_${System.currentTimeMillis() % 10000}.txt") }
+        var name by remember { mutableStateOf("") }
         var content by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewFileDialog = false },
             containerColor = cs.surfaceVariant,
-            title = { Text("new text file", color = cs.onBackground) },
+            title = { Text("New text note", color = cs.onBackground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("File name") }, singleLine = true)
-                    OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Content") }, minLines = 4)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Filename") }, singleLine = true)
+                    OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Content") }, minLines = 3)
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val safeName = name.trim().replace('/', '_').ifBlank { "note.txt" }
-                    runCatching { File(currentDir, safeName).writeText(content) }
-                    refreshTrigger++
-                    showNewFileDialog = false
-                }) { Text("SAVE", color = BrandFilesAmber) }
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val safe = name.trim().replace('/', '_').let { if (it.contains('.')) it else "$it.txt" }
+                        runCatching { File(currentDir, safe).writeText(content) }
+                        refreshTrigger++
+                        showNewFileDialog = false
+                    },
+                ) { Text("CREATE", color = hubColor) }
             },
-            dismissButton = { TextButton(onClick = { showNewFileDialog = false }) { Text("CANCEL", color = cs.onBackground) } },
+            dismissButton = { TextButton(onClick = { showNewFileDialog = false }) { Text("CANCEL") } },
         )
     }
 
     if (showNewFolderDialog) {
-        var folderName by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
             containerColor = cs.surfaceVariant,
-            title = { Text("new folder", color = cs.onBackground) },
-            text = {
-                OutlinedTextField(value = folderName, onValueChange = { folderName = it }, label = { Text("Folder name") }, singleLine = true)
-            },
+            title = { Text("New folder", color = cs.onBackground) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Folder name") }, singleLine = true) },
             confirmButton = {
-                TextButton(onClick = {
-                    val safe = folderName.trim().replace('/', '_')
-                    if (safe.isNotBlank()) {
-                        runCatching { File(currentDir, safe).mkdirs() }
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        runCatching { File(currentDir, name.trim().replace('/', '_')).mkdirs() }
                         refreshTrigger++
-                    }
-                    showNewFolderDialog = false
-                }) { Text("CREATE", color = BrandFilesAmber) }
+                        showNewFolderDialog = false
+                    },
+                ) { Text("CREATE", color = hubColor) }
             },
-            dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("CANCEL", color = cs.onBackground) } },
+            dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("CANCEL") } },
         )
     }
 
-    viewingFile?.let { file ->
-        var text by remember(file) { mutableStateOf(runCatching { file.readText() }.getOrDefault("")) }
+    renamingFile?.let { target ->
+        var newName by remember { mutableStateOf(target.name) }
+        AlertDialog(
+            onDismissRequest = { renamingFile = null },
+            containerColor = cs.surfaceVariant,
+            title = { Text("Rename", color = cs.onBackground) },
+            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(
+                    enabled = newName.isNotBlank(),
+                    onClick = {
+                        runCatching { target.renameTo(File(target.parentFile, newName.trim().replace('/', '_'))) }
+                        refreshTrigger++
+                        renamingFile = null
+                    },
+                ) { Text("RENAME", color = hubColor) }
+            },
+            dismissButton = { TextButton(onClick = { renamingFile = null }) { Text("CANCEL") } },
+        )
+    }
+
+    deletingFile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingFile = null },
+            containerColor = cs.surfaceVariant,
+            title = { Text("Delete \"${target.name}\"?", color = cs.onBackground) },
+            text = { Text("This action cannot be undone.", color = extras.subtleText) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching { target.deleteRecursively() }
+                        refreshTrigger++
+                        deletingFile = null
+                    },
+                ) { Text("DELETE", color = cs.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingFile = null }) { Text("CANCEL") } },
+        )
+    }
+
+    viewingFile?.let { target ->
+        val text = remember(target) { runCatching { target.readText().take(8000) }.getOrDefault("Unable to preview file.") }
         AlertDialog(
             onDismissRequest = { viewingFile = null },
             containerColor = cs.surfaceVariant,
-            title = { Text(file.name, color = cs.onBackground) },
+            title = { Text(target.name, color = cs.onBackground) },
+            text = { Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onBackground) },
+            confirmButton = {
+                TextButton(onClick = { SystemActionsHelper.shareText(context, target.name, text) }) {
+                    Text("SHARE", color = hubColor)
+                }
+            },
+            dismissButton = { TextButton(onClick = { viewingFile = null }) { Text("CLOSE") } },
+        )
+    }
+
+    viewingImageUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { viewingImageUri = null },
+            containerColor = Color.Black,
+            title = { Text("Image preview", color = Color.White) },
             text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    minLines = 6,
-                    maxLines = 12,
-                    modifier = Modifier.fillMaxWidth(),
+                AsyncImage(
+                    model = uri,
+                    contentDescription = "Image preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(320.dp),
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    runCatching { file.writeText(text) }
-                    refreshTrigger++
-                    viewingFile = null
-                }) { Text("SAVE", color = BrandFilesAmber) }
-            },
-            dismissButton = { TextButton(onClick = { viewingFile = null }) { Text("CLOSE", color = cs.onBackground) } },
+            confirmButton = { TextButton(onClick = { viewingImageUri = null }) { Text("CLOSE", color = hubColor) } },
         )
     }
 }

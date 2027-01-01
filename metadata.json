@@ -1,6 +1,6 @@
 {
-  "name": "Metro Phone",
-  "description": "Windows Phone 8 Metro launcher with live tiles, Lumia typography, built-in Phone, SMS, Explorer browser, Facebook, YouTube, Calendar, Files, scientific Calculator, accessibility suite, and default launcher controls.",
+  "name": "Windows Phone 1020",
+  "description": "Windows Phone 1020 Metro launcher with live tiles, folders, Telecom phone, real SMS, Contacts CRUD, Notification Center, Quick Settings, PIN/Biometric lock, File Manager, Music & Video players, Cortana assistant, backup/restore, and 14 languages.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

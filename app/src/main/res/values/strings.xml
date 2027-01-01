@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Metro Phone</string>
+    <string name="app_name">Windows Phone 1020</string>
     <string name="start_title">start</string>
     <string name="apps_title">apps</string>
     <string name="cd_all_apps">Open all apps list</string>
@@ -17,6 +17,7 @@
     <string name="cd_move_down">Move tile down</string>
     <string name="hub_phone">phone</string>
     <string name="hub_sms">messaging</string>
+    <string name="hub_contacts">people</string>
     <string name="hub_browser">explorer</string>
     <string name="hub_facebook">facebook</string>
     <string name="hub_youtube">youtube</string>
@@ -28,4 +29,29 @@
     <string name="hub_video">video</string>
     <string name="hub_music">music</string>
     <string name="hub_whatsapp">whatsapp</string>
+    <string name="hub_notifications">notifications</string>
+    <string name="action_search">Search</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_done">Done</string>
+    <string name="action_clear_all">Clear all</string>
+    <string name="action_add">Add</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_wallpapers">Wallpapers</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_security">Privacy &amp; Security</string>
+    <string name="settings_backup">Backup &amp; Restore</string>
+    <string name="settings_defaults">Default Apps</string>
+    <string name="settings_accessibility">Accessibility</string>
+    <string name="settings_about">About Windows Phone 1020</string>
+    <string name="notif_empty">No notifications right now</string>
+    <string name="lock_enter_pin">Enter PIN</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_biometric">Use biometric</string>
+    <string name="lock_wrong_pin">Incorrect PIN</string>
+    <string name="quick_actions">Quick actions</string>
 </resources>

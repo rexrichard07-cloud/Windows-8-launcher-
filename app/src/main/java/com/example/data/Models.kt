@@ -23,6 +23,7 @@ enum class HubRoute(val key: String, val label: String) {
     HOME("home", "start"),
     PHONE("phone", "phone"),
     SMS("sms", "messaging"),
+    CONTACTS("contacts", "people"),
     BROWSER("browser", "explorer"),
     FACEBOOK("facebook", "facebook"),
     YOUTUBE("youtube", "youtube"),
@@ -33,7 +34,8 @@ enum class HubRoute(val key: String, val label: String) {
     CORTANA("cortana", "cortana"),
     VIDEO("video", "video"),
     MUSIC("music", "music"),
-    WHATSAPP("whatsapp", "whatsapp");
+    WHATSAPP("whatsapp", "whatsapp"),
+    NOTIFICATIONS("notifications", "notifications");
 
     companion object {
         fun fromKey(key: String): HubRoute? = entries.firstOrNull { it.key == key }
@@ -44,10 +46,10 @@ enum class HubRoute(val key: String, val label: String) {
 data class PinnedTile(
     @PrimaryKey val id: String,
     val title: String,
-    val targetType: String, // "hub" or "app"
-    val targetValue: String, // HubRoute.key or packageName
+    val targetType: String, // "hub", "app", or "folder"
+    val targetValue: String, // HubRoute.key, packageName, or folderId
     val sizeCode: Int = TileSize.MEDIUM.code,
-    val colorKey: String = "accent", // "accent" or fixed brand key ("facebook", "youtube", "phone", etc.)
+    val colorKey: String = "accent",
     val position: Int = 0,
     val isLiveTile: Boolean = false,
 )
@@ -59,6 +61,8 @@ data class CallRecord(
     val number: String,
     val callType: String, // "outgoing", "incoming", "missed"
     val timestamp: Long = System.currentTimeMillis(),
+    val durationSec: Long = 0L,
+    val callKey: String = "",
 )
 
 @Entity(tableName = "sms_messages")
@@ -70,6 +74,8 @@ data class SmsRecord(
     val isOutgoing: Boolean = true,
     val isDraft: Boolean = false,
     val timestamp: Long = System.currentTimeMillis(),
+    val isRead: Boolean = true,
+    val deliveryStatus: String = "saved", // "saved", "sending", "sent", "delivered", "failed"
 )
 
 @Entity(tableName = "calendar_events")
@@ -116,20 +122,67 @@ data class QuickContact(
     val label: String = "Mobile",
 )
 
+@Entity(tableName = "blocked_numbers")
+data class BlockedNumber(
+    @PrimaryKey val normalizedNumber: String,
+    val displayNumber: String,
+    val label: String = "",
+    val blockedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "music_playlists")
+data class MusicPlaylist(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "playlist_tracks", primaryKeys = ["playlistId", "trackUri"])
+data class PlaylistTrack(
+    val playlistId: String,
+    val trackUri: String,
+    val title: String,
+    val artist: String,
+    val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "app_folders")
+data class AppFolder(
+    @PrimaryKey val id: String,
+    val name: String,
+    val colorKey: String = "accent",
+    val memberIdsCsv: String = "", // comma-separated tile target IDs or package names
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "notifications")
+data class NotificationItem(
+    @PrimaryKey val key: String,
+    val packageName: String,
+    val appLabel: String,
+    val title: String,
+    val body: String,
+    val category: String = "app", // "call", "sms", "app"
+    val timestamp: Long = System.currentTimeMillis(),
+    val isRead: Boolean = false,
+)
+
 fun defaultStartTiles(): List<PinnedTile> = listOf(
     PinnedTile("hub_phone", "Phone", "hub", HubRoute.PHONE.key, TileSize.MEDIUM.code, "phone", 0, true),
     PinnedTile("hub_sms", "Messaging", "hub", HubRoute.SMS.key, TileSize.MEDIUM.code, "accent", 1, true),
-    PinnedTile("hub_calendar", "Calendar", "hub", HubRoute.CALENDAR.key, TileSize.WIDE.code, "calendar", 2, true),
-    PinnedTile("hub_browser", "Explorer", "hub", HubRoute.BROWSER.key, TileSize.MEDIUM.code, "explorer", 3, true),
-    PinnedTile("hub_calculator", "Calculator", "hub", HubRoute.CALCULATOR.key, TileSize.SMALL.code, "calc", 4, false),
-    PinnedTile("hub_files", "Files", "hub", HubRoute.FILES.key, TileSize.SMALL.code, "files", 5, false),
-    PinnedTile("hub_settings", "Settings", "hub", HubRoute.SETTINGS.key, TileSize.SMALL.code, "settings", 6, false),
-    PinnedTile("hub_facebook", "Facebook", "hub", HubRoute.FACEBOOK.key, TileSize.SMALL.code, "facebook", 7, false),
-    PinnedTile("hub_youtube", "YouTube", "hub", HubRoute.YOUTUBE.key, TileSize.WIDE.code, "youtube", 8, true),
-    PinnedTile("hub_cortana", "Cortana", "hub", HubRoute.CORTANA.key, TileSize.MEDIUM.code, "cortana", 9, true),
-    PinnedTile("hub_video", "Video", "hub", HubRoute.VIDEO.key, TileSize.MEDIUM.code, "video", 10, false),
-    PinnedTile("hub_music", "Music", "hub", HubRoute.MUSIC.key, TileSize.WIDE.code, "music", 11, true),
-    PinnedTile("hub_whatsapp", "WhatsApp", "hub", HubRoute.WHATSAPP.key, TileSize.MEDIUM.code, "whatsapp", 12, false),
+    PinnedTile("hub_contacts", "People", "hub", HubRoute.CONTACTS.key, TileSize.SMALL.code, "accent", 2, true),
+    PinnedTile("hub_calendar", "Calendar", "hub", HubRoute.CALENDAR.key, TileSize.WIDE.code, "calendar", 3, true),
+    PinnedTile("hub_browser", "Explorer", "hub", HubRoute.BROWSER.key, TileSize.MEDIUM.code, "explorer", 4, true),
+    PinnedTile("hub_calculator", "Calculator", "hub", HubRoute.CALCULATOR.key, TileSize.SMALL.code, "calc", 5, false),
+    PinnedTile("hub_files", "Files", "hub", HubRoute.FILES.key, TileSize.SMALL.code, "files", 6, false),
+    PinnedTile("hub_settings", "Settings", "hub", HubRoute.SETTINGS.key, TileSize.SMALL.code, "settings", 7, false),
+    PinnedTile("hub_facebook", "Facebook", "hub", HubRoute.FACEBOOK.key, TileSize.SMALL.code, "facebook", 8, false),
+    PinnedTile("hub_youtube", "YouTube", "hub", HubRoute.YOUTUBE.key, TileSize.WIDE.code, "youtube", 9, true),
+    PinnedTile("hub_cortana", "Cortana", "hub", HubRoute.CORTANA.key, TileSize.MEDIUM.code, "cortana", 10, true),
+    PinnedTile("hub_video", "Video", "hub", HubRoute.VIDEO.key, TileSize.MEDIUM.code, "video", 11, false),
+    PinnedTile("hub_music", "Music", "hub", HubRoute.MUSIC.key, TileSize.WIDE.code, "music", 12, true),
+    PinnedTile("hub_whatsapp", "WhatsApp", "hub", HubRoute.WHATSAPP.key, TileSize.MEDIUM.code, "whatsapp", 13, false),
+    PinnedTile("hub_notifications", "Notifications", "hub", HubRoute.NOTIFICATIONS.key, TileSize.SMALL.code, "accent", 14, true),
 )
 
 fun defaultBookmarks(): List<BrowserBookmark> = listOf(

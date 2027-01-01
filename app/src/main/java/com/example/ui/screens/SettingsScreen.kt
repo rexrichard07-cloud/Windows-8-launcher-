@@ -94,6 +94,12 @@ fun SettingsScreen(
     onDesktopUa: (Boolean) -> Unit,
     onResetTiles: () -> Unit,
     onOpenHubSettings: () -> Unit,
+    hubConfigs: com.example.data.AllHubConfigs = com.example.data.AllHubConfigs(),
+    onLanguageSelected: (String) -> Unit = {},
+    onPinLockChanged: (Boolean) -> Unit = {},
+    onBiometricChanged: (Boolean) -> Unit = {},
+    onAutoLockChanged: (Boolean) -> Unit = {},
+    onToggleLockedHub: (com.example.data.HubRoute, Boolean) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -123,7 +129,7 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize().background(cs.background)) {
         MetroHubHeader(
             appTitle = "settings",
-            tabs = listOf("android", "start+theme", "accessibility", "launcher", "system"),
+            tabs = listOf("android", "start+theme", "accessibility", "launcher", "system", "security+"),
             selectedTab = selectedTab,
             onTabSelected = {
                 selectedTab = it
@@ -586,14 +592,27 @@ fun SettingsScreen(
                     MetroToggleRow("Direct phone calling", "Places calls immediately (requests CALL_PHONE) instead of opening the system dialer", settings.directCallEnabled, onDirectCall)
                     HorizontalDivider(color = extras.borderColor)
                     MetroToggleRow("Explorer desktop mode", "Requests desktop websites in the built-in browser", settings.desktopUserAgent, onDesktopUa)
-                    MetroSectionHeading("About Metro Phone")
+                    MetroSectionHeading("About Windows Phone 1020")
                     Column(
                         modifier = Modifier.fillMaxWidth().border(1.dp, extras.borderColor).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Metro Phone · Lumia 920 WP8 Edition", style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
-                        Text("Version 2.0 · Authentic WP8 status bar (4G + original Lumia battery), flat white Metro icons, live Android system settings reader, and per-app color customization.", style = MaterialTheme.typography.bodySmall, color = extras.subtleText)
+                        Text("Windows Phone 1020 · Lumia WP8 Edition", style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
+                        Text("Version 3.0 · Live tiles, Telecom calls, real SMS, Contacts CRUD, Notification Centre, Quick Settings, PIN/Biometric lock, Files, Music & Video players, on-device Cortana, backup/restore, and 14 languages.", style = MaterialTheme.typography.bodySmall, color = extras.subtleText)
                     }
+                }
+
+                5 -> {
+                    SettingsLanguageSecurityBackupTab(
+                        settings = settings,
+                        hubConfigs = hubConfigs,
+                        hubColor = hubColor,
+                        onLanguageSelected = onLanguageSelected,
+                        onPinLockChanged = onPinLockChanged,
+                        onBiometricChanged = onBiometricChanged,
+                        onAutoLockChanged = onAutoLockChanged,
+                        onToggleLockedHub = onToggleLockedHub,
+                    )
                 }
             }
 

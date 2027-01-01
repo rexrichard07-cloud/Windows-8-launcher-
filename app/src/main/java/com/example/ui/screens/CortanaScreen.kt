@@ -19,6 +19,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,8 +69,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.data.AiRepository
-import com.example.data.PlaceholderCortanaRepository
+import com.example.data.HubRoute
+import com.example.data.InstalledApp
+import com.example.data.InstalledAppsLoader
+import com.example.data.LocalCortanaEngine
 import com.example.ui.components.MetroHubHeader
 import com.example.ui.components.contentColorFor
 import com.example.ui.theme.LocalMetroExtras
@@ -82,287 +87,202 @@ data class AssistantChatLine(
 @Composable
 fun CortanaScreen(
     hubColor: Color,
+    installedApps: List<InstalledApp> = emptyList(),
     autoSpeak: Boolean = true,
     showAnimatedRing: Boolean = true,
     voiceEnabled: Boolean = true,
     showBatteryPercent: Boolean = false,
     pendingPrompt: String? = null,
     onConsumePendingPrompt: () -> Unit = {},
+    onOpenHub: (HubRoute) -> Unit = {},
     onSpeakReply: (String) -> Unit = {},
     onOpenHubSettings: () -> Unit = {},
     onBack: () -> Unit,
-    repository: AiRepository = remember { PlaceholderCortanaRepository() },
 ) {
+    BackHandler(onBack = onBack)
+
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val engine = remember(context) { LocalCortanaEngine(context.applicationContext) }
 
     val messages = remember {
         mutableStateListOf(
             AssistantChatLine(
                 id = 1L,
                 fromUser = false,
-                text = "Preview mode active. Connect Firebase to unlock live Gemini answers.",
+                text = "Hi! Ask me to open apps, tell time/date, calculate math, or inspect battery, storage, RAM, and Wi-Fi.",
             ),
         )
     }
 
     var inputText by remember { mutableStateOf("") }
-    var isThinking by remember { mutableStateOf(false) }
     var isListening by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
 
     val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        } else {
-            null
-        }
-    }
-
-    fun submitQuery(raw: String) {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty() || isThinking) return
-        messages.add(AssistantChatLine(System.nanoTime(), true, trimmed))
-        inputText = ""
-        isThinking = true
-        scope.launch {
-            listState.animateScrollToItem(messages.lastIndex)
-            val result = repository.ask(trimmed)
-            val reply = result.getOrElse { "Could not get a response right now." }
-            messages.add(AssistantChatLine(System.nanoTime(), false, reply))
-            isThinking = false
-            listState.animateScrollToItem(messages.lastIndex)
-            if (autoSpeak) onSpeakReply(reply)
-        }
-    }
-
-    fun startVoiceListen() {
-        val sr = recognizer
-        if (sr == null) {
-            voiceStatus = "Speech recognition unavailable on this device."
-            return
-        }
-        voiceStatus = "Listening..."
-        isListening = true
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-        runCatching { sr.startListening(intent) }
-            .onFailure {
-                isListening = false
-                voiceStatus = "Unable to start microphone."
-            }
-    }
-
-    val micPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) startVoiceListen() else voiceStatus = "Microphone permission denied."
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
 
     DisposableEffect(recognizer) {
-        recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { voiceStatus = "Listening..." }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { isListening = false }
-            override fun onError(error: Int) {
-                isListening = false
-                voiceStatus = "Could not hear speech. Tap mic to retry."
-            }
-            override fun onResults(results: Bundle?) {
-                isListening = false
-                voiceStatus = null
-                val match = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!match.isNullOrBlank()) submitQuery(match)
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!partial.isNullOrBlank()) inputText = partial
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        onDispose {
-            runCatching { recognizer?.destroy() }
+        onDispose { runCatching { recognizer?.destroy() } }
+    }
+
+    fun submitPrompt(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        messages.add(AssistantChatLine(System.nanoTime(), fromUser = true, text = clean))
+        inputText = ""
+        val reply = engine.answer(clean, installedApps)
+        messages.add(AssistantChatLine(System.nanoTime() + 1, fromUser = false, text = reply.text))
+        if (autoSpeak) onSpeakReply(reply.text)
+        reply.launchHub?.let { onOpenHub(it) }
+        reply.launchPackage?.let { InstalledAppsLoader.launchApp(context, it) }
+        scope.launch {
+            if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
     LaunchedEffect(pendingPrompt) {
-        val p = pendingPrompt?.trim().orEmpty()
-        if (p.isNotBlank()) {
+        if (!pendingPrompt.isNullOrBlank()) {
+            submitPrompt(pendingPrompt)
             onConsumePendingPrompt()
-            submitQuery(p)
         }
     }
 
-    BackHandler { onBack() }
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            voiceStatus = "Microphone permission denied."
+        }
+    }
 
-    val pulseTransition = rememberInfiniteTransition(label = "ring_pulse")
-    val pulse by pulseTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isListening || isThinking) 650 else 1800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse_scale",
+    fun startListening() {
+        if (recognizer == null) {
+            voiceStatus = "Speech recognition unavailable on this device."
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { isListening = true; voiceStatus = "Listening..." }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { isListening = false }
+            override fun onError(error: Int) { isListening = false; voiceStatus = "Could not hear speech. Try again." }
+            override fun onResults(results: Bundle?) {
+                isListening = false
+                voiceStatus = null
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!spoken.isNullOrBlank()) submitPrompt(spoken)
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        runCatching { recognizer.startListening(intent) }
+            .onFailure { voiceStatus = "Unable to start microphone." }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "cortana_ring")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        label = "pulse",
     )
-    val effectiveScale = if (showAnimatedRing && !extras.reduceMotion) pulse else 1f
 
     Column(modifier = Modifier.fillMaxSize().background(cs.background)) {
         MetroHubHeader(
             appTitle = "cortana",
+            tabs = listOf("assistant"),
+            selectedTab = 0,
+            onTabSelected = {},
             onBack = onBack,
             accentOverride = hubColor,
             showBatteryPercent = showBatteryPercent,
             onOpenHubSettings = onOpenHubSettings,
-            trailing = {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable {
-                            messages.clear()
-                            messages.add(AssistantChatLine(System.nanoTime(), false, "Conversation cleared."))
-                        }
-                        .semantics { contentDescription = "Clear conversation" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = cs.onBackground)
-                }
-            },
         )
 
-        if (repository.requiresFirebaseSetup) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(hubColor.copy(alpha = 0.16f))
-                    .border(1.dp, hubColor.copy(alpha = 0.5f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = "AI replies require Firebase setup and currently show sample responses.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onBackground,
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Canvas(modifier = Modifier.size(44.dp)) {
+                    val scale = if (showAnimatedRing) (if (isListening) pulse * 1.15f else pulse) else 1f
+                    drawCircle(hubColor.copy(alpha = 0.35f), radius = (size.minDimension / 2f) * scale, center = Offset(size.width / 2f, size.height / 2f), style = Stroke(4.dp.toPx()))
+                    drawCircle(hubColor, radius = size.minDimension * 0.32f, center = Offset(size.width / 2f, size.height / 2f), style = Stroke(3.dp.toPx()))
+                }
+                Column {
+                    Text(if (isListening) "Listening..." else "On-device ready", style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
+                    Text(voiceStatus ?: "Voice, math, apps & device info", style = MaterialTheme.typography.bodySmall, color = extras.subtleText)
+                }
+            }
+            IconButton(onClick = { messages.clear() }) {
+                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear conversation", tint = extras.subtleText)
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Quick command chips
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clickable(enabled = voiceEnabled) {
-                        if (isListening) {
-                            runCatching { recognizer?.stopListening() }
-                            isListening = false
-                            voiceStatus = null
-                        } else {
-                            val hasPerm = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) startVoiceListen() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                    .testTag("assistant_ring_button")
-                    .semantics { contentDescription = "Tap to speak" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    val baseR = size.minDimension * 0.34f * effectiveScale
-                    drawCircle(
-                        color = hubColor.copy(alpha = if (isListening) 0.55f else 0.30f),
-                        radius = baseR * 1.18f,
-                        center = c,
-                        style = Stroke(width = 10f),
-                    )
-                    drawCircle(
-                        color = hubColor,
-                        radius = baseR * 0.85f,
-                        center = c,
-                        style = Stroke(width = 12f),
-                    )
+            listOf("What time is it?", "Battery", "Storage", "Open Music", "What is 24 * 15?", "Device info").forEach { chip ->
+                Box(
+                    modifier = Modifier
+                        .border(1.dp, hubColor)
+                        .clickable { submitPrompt(chip) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(chip, style = MaterialTheme.typography.labelSmall, color = cs.onBackground)
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = when {
-                    isListening -> "listening..."
-                    isThinking -> "thinking..."
-                    !voiceStatus.isNullOrBlank() -> voiceStatus.orEmpty()
-                    else -> "tap ring to speak or type below"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = extras.subtleText,
-            )
         }
 
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(messages, key = { it.id }) { line ->
-                val bg = if (line.fromUser) hubColor else cs.surfaceVariant
-                val fg = if (line.fromUser) contentColorFor(hubColor) else cs.onBackground
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (line.fromUser) Arrangement.End else Arrangement.Start,
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .background(bg)
+                            .background(if (line.fromUser) hubColor else cs.surfaceVariant)
                             .border(1.dp, if (line.fromUser) hubColor else extras.borderColor)
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Text(text = line.text, style = MaterialTheme.typography.bodyMedium, color = fg)
+                        Text(
+                            text = line.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (line.fromUser) contentColorFor(hubColor) else cs.onBackground,
+                        )
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.height(6.dp)) }
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("Draft a text", "Plan my day", "Convert units").forEach { chip ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .background(cs.surfaceVariant)
-                        .border(1.dp, extras.borderColor)
-                        .clickable { submitQuery(chip) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(chip, style = MaterialTheme.typography.labelSmall, color = cs.onBackground, maxLines = 1)
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(extras.appBarBg)
+                .background(cs.surfaceVariant)
+                .border(1.dp, extras.borderColor)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -371,21 +291,24 @@ fun CortanaScreen(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .background(if (isListening) hubColor else cs.surfaceVariant)
+                        .background(if (isListening) hubColor else Color.Transparent)
+                        .border(1.dp, hubColor)
                         .clickable {
-                            val hasPerm = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) startVoiceListen() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            if (isListening) {
+                                runCatching { recognizer?.stopListening() }
+                                isListening = false
+                            } else {
+                                startListening()
+                            }
                         }
+                        .testTag("cortana_mic_btn")
                         .semantics { contentDescription = "Voice input" },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (isListening) Icons.Default.Mic else Icons.Default.MicOff,
+                        imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
                         contentDescription = null,
-                        tint = if (isListening) contentColorFor(hubColor) else cs.onBackground,
+                        tint = if (isListening) contentColorFor(hubColor) else hubColor,
                     )
                 }
             }
@@ -393,13 +316,12 @@ fun CortanaScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .background(cs.background)
-                    .border(1.5.dp, extras.borderColor)
+                    .border(1.dp, hubColor)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (inputText.isEmpty()) {
-                    Text("ask anything...", style = MaterialTheme.typography.bodyMedium, color = extras.subtleText)
+                    Text("Ask Cortana...", style = MaterialTheme.typography.bodyMedium, color = extras.subtleText)
                 }
                 BasicTextField(
                     value = inputText,
@@ -408,17 +330,17 @@ fun CortanaScreen(
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onBackground),
                     cursorBrush = SolidColor(hubColor),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submitQuery(inputText) }),
-                    modifier = Modifier.fillMaxWidth().testTag("assistant_input"),
+                    keyboardActions = KeyboardActions(onSend = { submitPrompt(inputText) }),
+                    modifier = Modifier.fillMaxWidth().testTag("cortana_input"),
                 )
             }
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .background(hubColor)
-                    .clickable { submitQuery(inputText) }
-                    .testTag("assistant_send_button")
-                    .semantics { contentDescription = "Send message" },
+                    .clickable { submitPrompt(inputText) }
+                    .testTag("cortana_send_btn")
+                    .semantics { contentDescription = "Send prompt" },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = contentColorFor(hubColor))

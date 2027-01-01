@@ -47,6 +47,8 @@ fun LumiaHubIcon(
             HubRoute.VIDEO -> drawVideoFrameIcon(tint)
             HubRoute.MUSIC -> drawMusicNoteIcon(tint)
             HubRoute.WHATSAPP -> drawChatCallBubbleIcon(tint, cutoutColor)
+            HubRoute.CONTACTS -> drawLumiaPeopleIcon(tint, cutoutColor)
+            HubRoute.NOTIFICATIONS -> drawLumiaBellIcon(tint)
             HubRoute.HOME -> drawLumiaWindowsFlag(tint)
         }
     }
@@ -451,3 +453,38 @@ private fun DrawScope.drawChatCallBubbleIcon(tint: Color, cutoutColor: Color) {
     }
 }
 
+private fun DrawScope.drawLumiaPeopleIcon(tint: Color, cutoutColor: Color) {
+    val w = size.width
+    val h = size.height
+    drawCircle(color = tint, radius = w * 0.14f, center = Offset(w * 0.34f, h * 0.34f))
+    drawCircle(color = tint, radius = w * 0.11f, center = Offset(w * 0.67f, h * 0.39f))
+    val leftBody = Path().apply {
+        moveTo(w * 0.10f, h * 0.80f)
+        cubicTo(w * 0.10f, h * 0.56f, w * 0.58f, h * 0.56f, w * 0.58f, h * 0.80f)
+        close()
+    }
+    val rightBody = Path().apply {
+        moveTo(w * 0.48f, h * 0.80f)
+        cubicTo(w * 0.48f, h * 0.60f, w * 0.88f, h * 0.60f, w * 0.88f, h * 0.80f)
+        close()
+    }
+    drawPath(rightBody, color = tint.copy(alpha = 0.78f))
+    drawPath(leftBody, color = tint)
+    drawLine(cutoutColor, Offset(w * 0.56f, h * 0.55f), Offset(w * 0.56f, h * 0.82f), strokeWidth = w * 0.02f)
+}
+
+private fun DrawScope.drawLumiaBellIcon(tint: Color) {
+    val w = size.width
+    val h = size.height
+    val bell = Path().apply {
+        moveTo(w * 0.22f, h * 0.68f)
+        lineTo(w * 0.28f, h * 0.36f)
+        cubicTo(w * 0.30f, h * 0.18f, w * 0.70f, h * 0.18f, w * 0.72f, h * 0.36f)
+        lineTo(w * 0.78f, h * 0.68f)
+        lineTo(w * 0.86f, h * 0.73f)
+        lineTo(w * 0.14f, h * 0.73f)
+        close()
+    }
+    drawPath(bell, color = tint)
+    drawCircle(color = tint, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.82f))
+}

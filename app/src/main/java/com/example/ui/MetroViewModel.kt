@@ -81,6 +81,21 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     val quickContacts: StateFlow<List<QuickContact>> = db.quickContactDao().observeContacts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val blockedNumbers: StateFlow<List<com.example.data.BlockedNumber>> = db.blockedNumberDao().observeBlocked()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val musicPlaylists: StateFlow<List<com.example.data.MusicPlaylist>> = db.playlistDao().observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlistTracks: StateFlow<List<com.example.data.PlaylistTrack>> = db.playlistDao().observeAllTracks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val appFolders: StateFlow<List<com.example.data.AppFolder>> = db.folderDao().observeFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notifications: StateFlow<List<com.example.data.NotificationItem>> = db.notificationDao().observeNotifications()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     private val _currentRoute = MutableStateFlow(HubRoute.HOME)
     val currentRoute: StateFlow<HubRoute> = _currentRoute.asStateFlow()
 
@@ -105,6 +120,12 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     private val _smsPrefillNumber = MutableStateFlow("")
     val smsPrefillNumber: StateFlow<String> = _smsPrefillNumber.asStateFlow()
 
+    private val _phonePrefillNumber = MutableStateFlow("")
+    val phonePrefillNumber: StateFlow<String> = _phonePrefillNumber.asStateFlow()
+
+    private val _lastCallError = MutableStateFlow<com.example.data.DialResult.Error?>(null)
+    val lastCallError: StateFlow<com.example.data.DialResult.Error?> = _lastCallError.asStateFlow()
+
     private val _browserPendingUrl = MutableStateFlow<String?>(null)
     val browserPendingUrl: StateFlow<String?> = _browserPendingUrl.asStateFlow()
 
@@ -122,9 +143,9 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
             if (db.tileDao().count() == 0) {
                 db.tileDao().upsertAll(defaultStartTiles())
             } else {
-                val existing = tiles.value
+                val existing = db.tileDao().getAllOnce()
                 val toAdd = defaultStartTiles().filter { def ->
-                    def.id in setOf("hub_cortana", "hub_video", "hub_music", "hub_whatsapp") &&
+                    def.id in setOf("hub_cortana", "hub_video", "hub_music", "hub_whatsapp", "hub_contacts", "hub_notifications") &&
                         existing.none { it.id == def.id }
                 }
                 if (toAdd.isNotEmpty()) {
@@ -190,6 +211,26 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSmsPrefill() {
         _smsPrefillNumber.value = ""
+    }
+
+    fun openDialerFor(number: String) {
+        _phonePrefillNumber.value = com.example.data.TelecomDialerHelper.sanitizeForDial(number)
+        _lastCallError.value = null
+        navigateTo(HubRoute.PHONE)
+    }
+
+    fun clearPhonePrefill() {
+        _phonePrefillNumber.value = ""
+    }
+
+    fun clearLastCallError() {
+        _lastCallError.value = null
+    }
+
+    fun syncSystemCallLog() {
+        viewModelScope.launch {
+            com.example.data.TelecomDialerHelper.syncSystemCallLog(appContext)
+        }
     }
 
     fun openBrowserUrl(url: String) {
@@ -352,22 +393,77 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Phone & Contacts ---
     fun placeCall(number: String, name: String = "") {
-        val trimmed = number.trim()
-        if (trimmed.isEmpty()) return
+        val cleaned = com.example.data.TelecomDialerHelper.sanitizeForDial(number)
+        if (!com.example.data.TelecomDialerHelper.isValidDialNumber(cleaned)) {
+            _lastCallError.value = com.example.data.DialResult.Error(
+                title = "Invalid phone number",
+                message = "Enter a valid number using digits 0-9, optional leading +, *, or #.",
+            )
+            return
+        }
+        val normTarget = com.example.data.TelecomDialerHelper.normalizeForMatch(cleaned)
         val displayName = name.ifBlank {
-            quickContacts.value.firstOrNull { it.number.filter(Char::isDigit) == trimmed.filter(Char::isDigit) }?.name
-                ?: deviceContacts.value.firstOrNull { it.number.filter(Char::isDigit) == trimmed.filter(Char::isDigit) }?.name
-                ?: trimmed
+            quickContacts.value.firstOrNull { com.example.data.TelecomDialerHelper.normalizeForMatch(it.number) == normTarget }?.name
+                ?: deviceContacts.value.firstOrNull { com.example.data.TelecomDialerHelper.normalizeForMatch(it.number) == normTarget }?.name
+                ?: cleaned
         }
-        viewModelScope.launch {
-            db.callDao().insert(CallRecord(name = displayName, number = trimmed, callType = "outgoing"))
+
+        val result = SystemActionsHelper.dialNumber(
+            appContext,
+            cleaned,
+            settings.value.directCallEnabled || DefaultLauncherHelper.isDefaultDialer(appContext),
+        )
+        when (result) {
+            is com.example.data.DialResult.Error -> {
+                _lastCallError.value = result
+                feedback(result.title)
+            }
+            com.example.data.DialResult.PlacedDirect -> {
+                _lastCallError.value = null
+                feedback("Calling $displayName")
+                // When NOT default dialer, MetroInCallService won't fire, so record outgoing call here (dedup-safe).
+                if (!DefaultLauncherHelper.isDefaultDialer(appContext)) {
+                    viewModelScope.launch {
+                        com.example.data.TelecomDialerHelper.recordCallDedup(
+                            context = appContext,
+                            number = cleaned,
+                            displayName = displayName,
+                            callType = "outgoing",
+                            timestamp = System.currentTimeMillis(),
+                            durationSec = 0L,
+                        )
+                    }
+                }
+            }
+            com.example.data.DialResult.OpenedDialer -> {
+                _lastCallError.value = null
+                feedback("Opening dialer for $displayName")
+                viewModelScope.launch {
+                    com.example.data.TelecomDialerHelper.recordCallDedup(
+                        context = appContext,
+                        number = cleaned,
+                        displayName = displayName,
+                        callType = "outgoing",
+                        timestamp = System.currentTimeMillis(),
+                        durationSec = 0L,
+                    )
+                }
+            }
         }
-        feedback("Calling $displayName")
-        SystemActionsHelper.dialNumber(appContext, trimmed, settings.value.directCallEnabled)
     }
 
     fun deleteCall(id: Long) {
-        viewModelScope.launch { db.callDao().deleteById(id) }
+        val target = callLog.value.firstOrNull { it.id == id }
+        viewModelScope.launch {
+            db.callDao().deleteById(id)
+            if (target != null) {
+                com.example.data.TelecomDialerHelper.deleteSystemCallLogEntry(
+                    appContext,
+                    target.number,
+                    target.timestamp,
+                )
+            }
+        }
     }
 
     fun clearCallLog() {
@@ -387,7 +483,7 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- SMS ---
-    fun saveAndSendSms(number: String, body: String, recipientName: String = "", launchSystem: Boolean = true) {
+    fun saveAndSendSms(number: String, body: String, recipientName: String = "", directSend: Boolean = false) {
         val cleanNum = number.trim()
         val cleanBody = body.trim()
         if (cleanNum.isEmpty() || cleanBody.isEmpty()) return
@@ -396,20 +492,51 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
                 ?: cleanNum
         }
         viewModelScope.launch {
-            db.smsDao().insert(
+            val id = db.smsDao().insert(
                 SmsRecord(
                     recipientName = name,
                     recipientNumber = cleanNum,
                     body = cleanBody,
                     isOutgoing = true,
                     isDraft = false,
+                    isRead = true,
+                    deliveryStatus = if (directSend) "sending" else "composer",
+                ),
+            )
+            if (directSend) {
+                val sent = com.example.data.RealSmsSender.sendSms(appContext, id, cleanNum, cleanBody)
+                if (!sent) {
+                    db.smsDao().updateDeliveryStatus(id, "composer")
+                    SystemActionsHelper.openSmsComposer(appContext, cleanNum, cleanBody)
+                }
+            } else {
+                SystemActionsHelper.openSmsComposer(appContext, cleanNum, cleanBody)
+            }
+        }
+        feedback("Message sent to $name")
+    }
+
+    fun markSmsThreadRead(number: String) {
+        viewModelScope.launch { db.smsDao().markThreadRead(number) }
+    }
+
+    fun blockNumber(number: String, label: String = "") {
+        val norm = number.filter(Char::isDigit).takeLast(10).ifBlank { number.trim() }
+        if (norm.isBlank()) return
+        viewModelScope.launch {
+            db.blockedNumberDao().block(
+                com.example.data.BlockedNumber(
+                    normalizedNumber = norm,
+                    displayNumber = number.trim(),
+                    label = label,
                 ),
             )
         }
-        if (launchSystem) {
-            SystemActionsHelper.openSmsComposer(appContext, cleanNum, cleanBody)
-        }
-        feedback("Message prepared for $name")
+        feedback("Blocked $number")
+    }
+
+    fun unblockNumber(normalized: String) {
+        viewModelScope.launch { db.blockedNumberDao().unblock(normalized) }
     }
 
     fun saveSmsDraft(number: String, body: String) {
@@ -422,6 +549,8 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
                     body = body.trim(),
                     isOutgoing = true,
                     isDraft = true,
+                    isRead = true,
+                    deliveryStatus = "draft",
                 ),
             )
         }
@@ -434,6 +563,54 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSmsThread(number: String) {
         viewModelScope.launch { db.smsDao().deleteThread(number) }
+    }
+
+    // --- Notifications ---
+    fun clearNotification(key: String) {
+        viewModelScope.launch { db.notificationDao().deleteByKey(key) }
+    }
+
+    fun clearAllNotifications() {
+        viewModelScope.launch { db.notificationDao().clearAll() }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch { db.notificationDao().markAllRead() }
+    }
+
+    // --- Music Playlists ---
+    fun createPlaylist(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            db.playlistDao().upsertPlaylist(
+                com.example.data.MusicPlaylist(id = newUniqueId(), name = name.trim()),
+            )
+        }
+    }
+
+    fun deletePlaylist(id: String) {
+        viewModelScope.launch {
+            db.playlistDao().deleteTracksForPlaylist(id)
+            db.playlistDao().deletePlaylist(id)
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: com.example.data.DeviceAudioTrack) {
+        viewModelScope.launch {
+            db.playlistDao().addTrack(
+                com.example.data.PlaylistTrack(
+                    playlistId = playlistId,
+                    trackUri = track.contentUri.toString(),
+                    title = track.title,
+                    artist = track.artist,
+                ),
+            )
+        }
+        feedback("Added to playlist")
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackUri: String) {
+        viewModelScope.launch { db.playlistDao().removeTrack(playlistId, trackUri) }
     }
 
     // --- Calendar ---
@@ -540,6 +717,15 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     fun setUnifiedTileColors(v: Boolean) = viewModelScope.launch { settingsStore.setUnifiedTileColors(v) }
     fun setShowBatteryPercent(v: Boolean) = viewModelScope.launch { settingsStore.setShowBatteryPercent(v) }
     fun setFullScreenEnabled(v: Boolean) = viewModelScope.launch { settingsStore.setFullScreenEnabled(v) }
+    fun setLanguageCode(code: String) = viewModelScope.launch { settingsStore.setLanguageCode(code) }
+    fun setPinLockEnabled(v: Boolean) = viewModelScope.launch { settingsStore.setPinLockEnabled(v) }
+    fun setBiometricEnabled(v: Boolean) = viewModelScope.launch { settingsStore.setBiometricEnabled(v) }
+    fun setAutoLockOnResume(v: Boolean) = viewModelScope.launch { settingsStore.setAutoLockOnResume(v) }
+    fun toggleLockedHub(route: HubRoute, locked: Boolean) = viewModelScope.launch {
+        val current = settings.value.lockedAppIdsCsv.split(',').filter { it.isNotBlank() }.toMutableSet()
+        if (locked) current.add(route.key) else current.remove(route.key)
+        settingsStore.setLockedAppIdsCsv(current.joinToString(","))
+    }
 
     fun updateHubConfig(route: HubRoute, config: HubAppConfig) = viewModelScope.launch {
         settingsStore.saveHubConfig(route, config)

@@ -255,6 +255,7 @@ fun Wp8ActionCenterShade(
     visible: Boolean,
     androidSnapshot: AndroidSystemSnapshot,
     showBatteryPercent: Boolean,
+    unreadNotificationCount: Int = 0,
     onRefreshSnapshot: () -> Unit,
     onSetStreamVolume: (Int, Float) -> Unit,
     onOpenHub: (HubRoute) -> Unit,
@@ -293,6 +294,7 @@ fun Wp8ActionCenterShade(
                     .border(1.dp, extras.accent)
                     .clickable(enabled = false) {}
                     .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 LumiaStatusBar(
@@ -424,6 +426,22 @@ fun Wp8ActionCenterShade(
                         onClick = { AndroidSystemReader.openSystemSettings(context, Settings.ACTION_SOUND_SETTINGS); onDismiss() },
                     )
                     ActionCenterTile(
+                        icon = Icons.Default.BrightnessHigh,
+                        label = "Battery Saver",
+                        sub = if (androidSnapshot.powerSaveMode) "On" else "Off",
+                        active = androidSnapshot.powerSaveMode,
+                        accent = extras.accent,
+                        onClick = { AndroidSystemReader.openSystemSettings(context, Settings.ACTION_BATTERY_SAVER_SETTINGS); onDismiss() },
+                    )
+                    ActionCenterTile(
+                        icon = Icons.Default.CellTower,
+                        label = "Mobile",
+                        sub = "Network",
+                        active = androidSnapshot.cellularStatus.startsWith("4G Connected"),
+                        accent = extras.accent,
+                        onClick = { AndroidSystemReader.openSystemSettings(context, Settings.ACTION_DATA_ROAMING_SETTINGS); onDismiss() },
+                    )
+                    ActionCenterTile(
                         icon = Icons.Default.Settings,
                         label = "Settings",
                         sub = "All",
@@ -431,6 +449,29 @@ fun Wp8ActionCenterShade(
                         accent = extras.accent,
                         onClick = { onOpenHub(HubRoute.SETTINGS); onDismiss() },
                     )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cs.surfaceVariant)
+                        .border(1.dp, if (unreadNotificationCount > 0) extras.accent else extras.borderColor)
+                        .clickable {
+                            onOpenHub(HubRoute.NOTIFICATIONS)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (unreadNotificationCount > 0) "$unreadNotificationCount unread notification(s)" else "Open Notification Centre",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.onBackground,
+                    )
+                    Text("VIEW ALL", style = MaterialTheme.typography.labelSmall, color = extras.accent)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -468,8 +509,10 @@ fun Wp8ActionCenterShade(
                 ) {
                     listOf(
                         HubRoute.CORTANA,
+                        HubRoute.NOTIFICATIONS,
                         HubRoute.PHONE,
                         HubRoute.SMS,
+                        HubRoute.CONTACTS,
                         HubRoute.BROWSER,
                         HubRoute.MUSIC,
                         HubRoute.VIDEO,
@@ -600,6 +643,7 @@ fun Wp8UniversalSearchOverlay(
                 .fillMaxSize()
                 .background(cs.background.copy(alpha = 0.98f))
                 .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(

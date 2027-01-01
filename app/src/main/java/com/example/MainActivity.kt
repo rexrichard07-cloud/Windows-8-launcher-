@@ -36,22 +36,28 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.CallStateBridge
 import com.example.data.HubAppConfig
 import com.example.data.HubRoute
 import com.example.data.HubSettingsDialog
+import com.example.data.SecurityManager
 import com.example.ui.MetroViewModel
 import com.example.ui.components.Wp8ActionCenterShade
 import com.example.ui.components.Wp8CapacitiveNavBar
 import com.example.ui.components.Wp8UniversalSearchOverlay
+import com.example.ui.screens.ActiveCallOverlay
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.ContactsScreen
 import com.example.ui.screens.CortanaScreen
 import com.example.ui.screens.ExplorerBrowserScreen
 import com.example.ui.screens.FacebookHubScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HomeAndAppsPager
 import com.example.ui.screens.MusicPlayerScreen
+import com.example.ui.screens.NotificationCenterScreen
 import com.example.ui.screens.PhoneScreen
+import com.example.ui.screens.PinLockOverlay
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmsScreen
 import com.example.ui.screens.VideoPlayerScreen
@@ -81,6 +87,11 @@ class MainActivity : ComponentActivity() {
             val apps by viewModel.installedApps.collectAsStateWithLifecycle()
             val callLog by viewModel.callLog.collectAsStateWithLifecycle()
             val smsMessages by viewModel.smsMessages.collectAsStateWithLifecycle()
+            val blockedNumbers by viewModel.blockedNumbers.collectAsStateWithLifecycle()
+            val musicPlaylists by viewModel.musicPlaylists.collectAsStateWithLifecycle()
+            val playlistTracks by viewModel.playlistTracks.collectAsStateWithLifecycle()
+            val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+            val activeCall by CallStateBridge.activeCall.collectAsStateWithLifecycle()
             val events by viewModel.calendarEvents.collectAsStateWithLifecycle()
             val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
             val browserHistory by viewModel.browserHistory.collectAsStateWithLifecycle()
@@ -93,6 +104,8 @@ class MainActivity : ComponentActivity() {
             val isDefaultSms by viewModel.isDefaultSms.collectAsStateWithLifecycle()
             val defaultLauncherLabel by viewModel.defaultLauncherLabel.collectAsStateWithLifecycle()
             val smsPrefill by viewModel.smsPrefillNumber.collectAsStateWithLifecycle()
+            val phonePrefill by viewModel.phonePrefillNumber.collectAsStateWithLifecycle()
+            val lastCallError by viewModel.lastCallError.collectAsStateWithLifecycle()
             val browserPendingUrl by viewModel.browserPendingUrl.collectAsStateWithLifecycle()
             val pendingVideoUrl by viewModel.pendingVideoUrl.collectAsStateWithLifecycle()
             val pendingAudioUri by viewModel.pendingAudioUri.collectAsStateWithLifecycle()
@@ -102,9 +115,55 @@ class MainActivity : ComponentActivity() {
                 applyFullScreen(settings.fullScreenEnabled)
             }
 
+            LaunchedEffect(activeCall != null) {
+                val showOverLock = activeCall != null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(showOverLock)
+                    setTurnScreenOn(showOverLock)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (showOverLock) {
+                        window.addFlags(
+                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+                        )
+                    } else {
+                        window.clearFlags(
+                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+                        )
+                    }
+                }
+            }
+
             var editingHubSettings by remember { mutableStateOf<HubRoute?>(null) }
             var showActionCenter by remember { mutableStateOf(false) }
             var showUniversalSearch by remember { mutableStateOf(false) }
+            var unlockedRoutes by remember { mutableStateOf<Set<HubRoute>>(emptySet()) }
+            var appUnlockedThisSession by remember { mutableStateOf(true) }
+
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner, settings.pinLockEnabled, settings.autoLockOnResume) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && settings.pinLockEnabled && settings.autoLockOnResume) {
+                        appUnlockedThisSession = false
+                        unlockedRoutes = emptySet()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+
+            val lockedRouteSet = remember(settings.lockedAppIdsCsv) {
+                settings.lockedAppIdsCsv.split(',').filter { it.isNotBlank() }.mapNotNull { HubRoute.fromKey(it) }.toSet()
+            }
+            val needsAppUnlock = settings.pinLockEnabled && settings.autoLockOnResume && !appUnlockedThisSession && SecurityManager.hasPinSet(this@MainActivity)
+            val needsHubUnlock = settings.pinLockEnabled && currentRoute in lockedRouteSet && currentRoute !in unlockedRoutes && SecurityManager.hasPinSet(this@MainActivity)
+            val unreadNotifCount = remember(notifications, callLog, smsMessages) {
+                notifications.count { !it.isRead } +
+                    callLog.count { it.callType == "missed" } +
+                    smsMessages.count { !it.isOutgoing && !it.isRead }
+            }
 
             MetroPhoneTheme(
                 isDark = settings.isDarkTheme,
@@ -157,10 +216,18 @@ class MainActivity : ComponentActivity() {
                                             quickContacts = quickContacts,
                                             deviceContacts = deviceContacts,
                                             directCallEnabled = settings.directCallEnabled,
+                                            isDefaultDialer = isDefaultDialer,
+                                            prefillNumber = phonePrefill,
+                                            callError = lastCallError,
                                             hubColor = hubConfigs.resolvedColor(HubRoute.PHONE, settings.accentId, settings.unifiedTileColors),
                                             playDtmf = hubConfigs.phone.optionA,
                                             showBatteryPercent = settings.showBatteryPercent,
                                             onOpenHubSettings = { editingHubSettings = HubRoute.PHONE },
+                                            onConsumePrefill = { viewModel.clearPhonePrefill() },
+                                            onClearError = { viewModel.clearLastCallError() },
+                                            onSyncSystemCallLog = { viewModel.syncSystemCallLog() },
+                                            onOpenContactsHub = { viewModel.navigateTo(HubRoute.CONTACTS) },
+                                            onRefreshRoleStatus = { viewModel.refreshLauncherStatus() },
                                             onCall = { num, name -> viewModel.placeCall(num, name) },
                                             onMessage = { num -> viewModel.openSmsFor(num) },
                                             onDeleteCall = { viewModel.deleteCall(it) },
@@ -173,17 +240,45 @@ class MainActivity : ComponentActivity() {
 
                                         HubRoute.SMS -> SmsScreen(
                                             messages = smsMessages,
+                                            blockedNumbers = blockedNumbers,
                                             prefillNumber = smsPrefill,
                                             hubColor = hubConfigs.resolvedColor(HubRoute.SMS, settings.accentId, settings.unifiedTileColors),
                                             outlinedBubbles = hubConfigs.sms.optionB,
                                             showBatteryPercent = settings.showBatteryPercent,
                                             onOpenHubSettings = { editingHubSettings = HubRoute.SMS },
                                             onConsumePrefill = { viewModel.clearSmsPrefill() },
-                                            onSendSms = { num, body, name -> viewModel.saveAndSendSms(num, body, name) },
+                                            onSendSms = { num, body, name, direct -> viewModel.saveAndSendSms(num, body, name, direct) },
                                             onSaveDraft = { num, body -> viewModel.saveSmsDraft(num, body) },
+                                            onMarkThreadRead = { viewModel.markSmsThreadRead(it) },
+                                            onBlockNumber = { num, label -> viewModel.blockNumber(num, label) },
+                                            onUnblockNumber = { viewModel.unblockNumber(it) },
                                             onDeleteRecord = { viewModel.deleteSmsRecord(it) },
                                             onDeleteThread = { viewModel.deleteSmsThread(it) },
                                             onCallNumber = { num -> viewModel.placeCall(num) },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.CONTACTS -> ContactsScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.CONTACTS, settings.accentId, settings.unifiedTileColors),
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onCall = { num, name -> viewModel.placeCall(num, name) },
+                                            onMessage = { num -> viewModel.openSmsFor(num) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.CONTACTS },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.NOTIFICATIONS -> NotificationCenterScreen(
+                                            notifications = notifications,
+                                            missedCalls = callLog.filter { it.callType == "missed" },
+                                            unreadSms = smsMessages.filter { !it.isOutgoing && !it.isRead },
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.NOTIFICATIONS, settings.accentId, settings.unifiedTileColors),
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onClearOne = { viewModel.clearNotification(it) },
+                                            onClearAll = { viewModel.clearAllNotifications() },
+                                            onMarkAllRead = { viewModel.markAllNotificationsRead() },
+                                            onOpenPhone = { viewModel.navigateTo(HubRoute.PHONE) },
+                                            onOpenSms = { viewModel.navigateTo(HubRoute.SMS) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.NOTIFICATIONS },
                                             onBack = { viewModel.navigateHome() },
                                         )
 
@@ -240,6 +335,8 @@ class MainActivity : ComponentActivity() {
                                             hubColor = hubConfigs.resolvedColor(HubRoute.FILES, settings.accentId, settings.unifiedTileColors),
                                             showHiddenFiles = hubConfigs.files.optionA,
                                             showBatteryPercent = settings.showBatteryPercent,
+                                            onOpenAudioUri = { viewModel.openAudioUri(it) },
+                                            onOpenVideoUrl = { viewModel.openVideoUrl(it) },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.FILES },
                                             onSaveTreeUri = { viewModel.setSavedFilesTreeUri(it) },
                                             onBack = { viewModel.navigateHome() },
@@ -288,17 +385,25 @@ class MainActivity : ComponentActivity() {
                                             onDesktopUa = { viewModel.setDesktopUserAgent(it) },
                                             onResetTiles = { viewModel.resetTilesToDefault() },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.SETTINGS },
+                                            hubConfigs = hubConfigs,
+                                            onLanguageSelected = { viewModel.setLanguageCode(it) },
+                                            onPinLockChanged = { viewModel.setPinLockEnabled(it) },
+                                            onBiometricChanged = { viewModel.setBiometricEnabled(it) },
+                                            onAutoLockChanged = { viewModel.setAutoLockOnResume(it) },
+                                            onToggleLockedHub = { r, locked -> viewModel.toggleLockedHub(r, locked) },
                                             onBack = { viewModel.navigateHome() },
                                         )
 
                                         HubRoute.CORTANA -> CortanaScreen(
                                             hubColor = hubConfigs.resolvedColor(HubRoute.CORTANA, settings.accentId, settings.unifiedTileColors),
+                                            installedApps = apps,
                                             autoSpeak = hubConfigs.cortana.optionA,
                                             showAnimatedRing = hubConfigs.cortana.optionB,
                                             voiceEnabled = hubConfigs.cortana.optionC,
                                             showBatteryPercent = settings.showBatteryPercent,
                                             pendingPrompt = pendingCortanaPrompt,
                                             onConsumePendingPrompt = { viewModel.consumePendingCortanaPrompt() },
+                                            onOpenHub = { viewModel.navigateTo(it) },
                                             onSpeakReply = { viewModel.speakText(it) },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.CORTANA },
                                             onBack = { viewModel.navigateHome() },
@@ -318,12 +423,18 @@ class MainActivity : ComponentActivity() {
 
                                         HubRoute.MUSIC -> MusicPlayerScreen(
                                             hubColor = hubConfigs.resolvedColor(HubRoute.MUSIC, settings.accentId, settings.unifiedTileColors),
+                                            playlists = musicPlaylists,
+                                            playlistTracks = playlistTracks,
                                             autoPlayNext = hubConfigs.music.optionA,
                                             defaultShuffle = hubConfigs.music.optionB,
                                             defaultRepeatAll = hubConfigs.music.optionC,
                                             showBatteryPercent = settings.showBatteryPercent,
                                             pendingAudioUri = pendingAudioUri,
                                             onConsumePendingAudioUri = { viewModel.consumePendingAudioUri() },
+                                            onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                            onAddTrackToPlaylist = { plId, tr -> viewModel.addTrackToPlaylist(plId, tr) },
+                                            onRemoveTrackFromPlaylist = { plId, uri -> viewModel.removeTrackFromPlaylist(plId, uri) },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.MUSIC },
                                             onBack = { viewModel.navigateHome() },
                                         )
@@ -367,6 +478,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = {
                                     viewModel.feedback("back")
                                     when {
+                                        activeCall != null -> Unit
                                         showUniversalSearch -> showUniversalSearch = false
                                         showActionCenter -> showActionCenter = false
                                         editingHubSettings != null -> editingHubSettings = null
@@ -392,6 +504,7 @@ class MainActivity : ComponentActivity() {
                             visible = showActionCenter,
                             androidSnapshot = androidSnapshot,
                             showBatteryPercent = settings.showBatteryPercent,
+                            unreadNotificationCount = unreadNotifCount,
                             onRefreshSnapshot = { viewModel.refreshAndroidSnapshot() },
                             onSetStreamVolume = { stream, ratio -> viewModel.setStreamVolume(stream, ratio) },
                             onOpenHub = { viewModel.navigateTo(it) },
@@ -441,6 +554,34 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { editingHubSettings = null },
                             )
                         }
+
+                        // Real Android Telecom Active Call UI (only renders when a live Telecom Call exists)
+                        activeCall?.let { liveCall ->
+                            ActiveCallOverlay(
+                                callState = liveCall,
+                                accentColor = unifiedAccent,
+                            )
+                        }
+
+                        // PIN / Biometric lock overlay for locked hubs or auto-lock on resume
+                        if (needsAppUnlock) {
+                            PinLockOverlay(
+                                title = "Unlock Windows Phone 1020",
+                                accentColor = unifiedAccent,
+                                biometricEnabled = settings.biometricEnabled,
+                                allowCancel = false,
+                                onUnlocked = { appUnlockedThisSession = true },
+                            )
+                        } else if (needsHubUnlock) {
+                            PinLockOverlay(
+                                title = "Unlock ${currentRoute.label}",
+                                accentColor = unifiedAccent,
+                                biometricEnabled = settings.biometricEnabled,
+                                allowCancel = true,
+                                onUnlocked = { unlockedRoutes = unlockedRoutes + currentRoute },
+                                onCancel = { viewModel.navigateHome() },
+                            )
+                        }
                     }
                 }
             }
@@ -477,7 +618,12 @@ class MainActivity : ComponentActivity() {
         val data = intent.data
         when {
             action == Intent.ACTION_DIAL || (action == Intent.ACTION_VIEW && data?.scheme == "tel") -> {
-                viewModel.navigateTo(HubRoute.PHONE)
+                val telNum = data?.schemeSpecificPart.orEmpty()
+                if (telNum.isNotBlank()) {
+                    viewModel.openDialerFor(telNum)
+                } else {
+                    viewModel.navigateTo(HubRoute.PHONE)
+                }
             }
             (action == Intent.ACTION_SENDTO || action == Intent.ACTION_SEND) &&
                 data?.scheme in setOf("sms", "smsto", "mms", "mmsto") -> {
@@ -486,6 +632,9 @@ class MainActivity : ComponentActivity() {
             }
             action == Intent.ACTION_VIEW && (intent.type?.startsWith("audio/") == true || data?.scheme == "content" && intent.type?.startsWith("audio") == true) -> {
                 if (data != null) viewModel.openAudioUri(data)
+            }
+            action == Intent.ACTION_VIEW && (intent.type?.startsWith("video/") == true || data?.scheme == "content" && intent.type?.startsWith("video") == true) -> {
+                if (data != null) viewModel.openVideoUrl(data.toString())
             }
         }
     }
@@ -551,6 +700,13 @@ private fun hubOptionsFor(route: HubRoute, cfg: HubAppConfig): List<Triple<Strin
     HubRoute.WHATSAPP -> listOf(
         Triple("Show bottom navigation bar", "Back/Forward controls below built-in WhatsApp", cfg.optionA),
         Triple("Desktop web mode", "Required for QR code and phone-number login", cfg.optionB),
+    )
+    HubRoute.CONTACTS -> listOf(
+        Triple("Show favorites first", "Pin starred contacts to the top of People", cfg.optionA),
+        Triple("Show contact photos", "Display Android contact avatars", cfg.optionB),
+    )
+    HubRoute.NOTIFICATIONS -> listOf(
+        Triple("Show timestamps", "Display time next to each notification", cfg.optionA),
     )
     HubRoute.HOME -> emptyList()
 }

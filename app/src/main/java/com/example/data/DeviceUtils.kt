@@ -134,6 +134,8 @@ object InstalledAppsLoader {
         InstalledApp("Files", "hub:files", true, HubRoute.FILES, "files"),
         InstalledApp("Messaging", "hub:sms", true, HubRoute.SMS, "accent"),
         InstalledApp("Music", "hub:music", true, HubRoute.MUSIC, "music"),
+        InstalledApp("Notifications", "hub:notifications", true, HubRoute.NOTIFICATIONS, "teal"),
+        InstalledApp("People", "hub:contacts", true, HubRoute.CONTACTS, "amber"),
         InstalledApp("Phone", "hub:phone", true, HubRoute.PHONE, "phone"),
         InstalledApp("Settings", "hub:settings", true, HubRoute.SETTINGS, "settings"),
         InstalledApp("Video", "hub:video", true, HubRoute.VIDEO, "video"),
@@ -204,13 +206,8 @@ object InstalledAppsLoader {
 }
 
 object SystemActionsHelper {
-    fun dialNumber(context: Context, number: String, directCall: Boolean) {
-        val cleaned = number.trim()
-        if (cleaned.isEmpty()) return
-        val action = if (directCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        val intent = Intent(action, Uri.parse("tel:${Uri.encode(cleaned)}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+    fun dialNumber(context: Context, number: String, directCall: Boolean): DialResult {
+        return TelecomDialerHelper.placeCall(context, number, directCall)
     }
 
     fun openSmsComposer(context: Context, number: String, body: String) {

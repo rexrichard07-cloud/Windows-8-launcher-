@@ -11,13 +11,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.MetroFontChoice
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.metroDataStore: DataStore<Preferences> by preferencesDataStore(name = "metro_settings")
 
 data class LauncherSettings(
     val isDarkTheme: Boolean = true,
-    val accentId: String = "red", // Iconic Nokia Lumia 920 Red matching user's photo!
-    val unifiedTileColors: Boolean = true, // Matches Lumia 920 unified accent tile style
+    val accentId: String = "red",
+    val unifiedTileColors: Boolean = true,
     val showBatteryPercent: Boolean = false,
     val fontChoice: String = MetroFontChoice.LUMIA_CLASSIC.id,
     val fontScale: Float = 1.0f,
@@ -28,13 +29,19 @@ data class LauncherSettings(
     val speakLabels: Boolean = false,
     val tileOpacity: Float = 1.0f,
     val showMoreTiles: Boolean = false,
-    val wallpaperMode: String = "solid", // Crisp pure black #000000 matching Lumia 920 photo
+    val wallpaperMode: String = "solid",
     val customWallpaperUri: String = "",
     val directCallEnabled: Boolean = false,
     val desktopUserAgent: Boolean = false,
     val browserHomeUrl: String = "https://duckduckgo.com",
     val savedFilesTreeUri: String = "",
-    val fullScreenEnabled: Boolean = true,
+    val fullScreenEnabled: Boolean = false,
+    val languageCode: String = "",
+    val pinLockEnabled: Boolean = false,
+    val biometricEnabled: Boolean = false,
+    val autoLockOnResume: Boolean = false,
+    val lockedAppIdsCsv: String = "",
+    val hiddenAppIdsCsv: String = "",
 )
 
 class SettingsStore(private val context: Context) {
@@ -59,6 +66,12 @@ class SettingsStore(private val context: Context) {
         val BROWSER_HOME = stringPreferencesKey("browser_home")
         val FILES_TREE_URI = stringPreferencesKey("files_tree_uri")
         val FULL_SCREEN = booleanPreferencesKey("full_screen_enabled")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val PIN_LOCK = booleanPreferencesKey("pin_lock_enabled")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val AUTO_LOCK = booleanPreferencesKey("auto_lock_resume")
+        val LOCKED_APPS = stringPreferencesKey("locked_app_ids")
+        val HIDDEN_APPS = stringPreferencesKey("hidden_app_ids")
 
         fun hubColor(routeKey: String) = stringPreferencesKey("hub_color_$routeKey")
         fun hubOptA(routeKey: String) = booleanPreferencesKey("hub_optA_$routeKey")
@@ -87,7 +100,13 @@ class SettingsStore(private val context: Context) {
             desktopUserAgent = prefs[Keys.DESKTOP_UA] ?: false,
             browserHomeUrl = prefs[Keys.BROWSER_HOME] ?: "https://duckduckgo.com",
             savedFilesTreeUri = prefs[Keys.FILES_TREE_URI] ?: "",
-            fullScreenEnabled = prefs[Keys.FULL_SCREEN] ?: true,
+            fullScreenEnabled = prefs[Keys.FULL_SCREEN] ?: false,
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "",
+            pinLockEnabled = prefs[Keys.PIN_LOCK] ?: false,
+            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
+            autoLockOnResume = prefs[Keys.AUTO_LOCK] ?: false,
+            lockedAppIdsCsv = prefs[Keys.LOCKED_APPS] ?: "",
+            hiddenAppIdsCsv = prefs[Keys.HIDDEN_APPS] ?: "",
         )
     }
 
@@ -105,6 +124,7 @@ class SettingsStore(private val context: Context) {
         AllHubConfigs(
             phone = load(HubRoute.PHONE, d.phone),
             sms = load(HubRoute.SMS, d.sms),
+            contacts = load(HubRoute.CONTACTS, d.contacts),
             browser = load(HubRoute.BROWSER, d.browser),
             facebook = load(HubRoute.FACEBOOK, d.facebook),
             youtube = load(HubRoute.YOUTUBE, d.youtube),
@@ -116,6 +136,7 @@ class SettingsStore(private val context: Context) {
             video = load(HubRoute.VIDEO, d.video),
             music = load(HubRoute.MUSIC, d.music),
             whatsapp = load(HubRoute.WHATSAPP, d.whatsapp),
+            notifications = load(HubRoute.NOTIFICATIONS, d.notifications),
         )
     }
 
@@ -126,6 +147,30 @@ class SettingsStore(private val context: Context) {
             it[Keys.hubOptA(k)] = config.optionA
             it[Keys.hubOptB(k)] = config.optionB
             it[Keys.hubOptC(k)] = config.optionC
+        }
+    }
+
+    suspend fun applyBackupSettings(s: JSONObject) {
+        context.metroDataStore.edit {
+            if (s.has("isDarkTheme")) it[Keys.IS_DARK] = s.getBoolean("isDarkTheme")
+            if (s.has("accentId")) it[Keys.ACCENT_ID] = s.getString("accentId")
+            if (s.has("unifiedTileColors")) it[Keys.UNIFIED_TILES] = s.getBoolean("unifiedTileColors")
+            if (s.has("showBatteryPercent")) it[Keys.SHOW_BATTERY_PCT] = s.getBoolean("showBatteryPercent")
+            if (s.has("fontChoice")) it[Keys.FONT_CHOICE] = s.getString("fontChoice")
+            if (s.has("fontScale")) it[Keys.FONT_SCALE] = s.getDouble("fontScale").toFloat().coerceIn(0.85f, 1.45f)
+            if (s.has("highContrast")) it[Keys.HIGH_CONTRAST] = s.getBoolean("highContrast")
+            if (s.has("boldText")) it[Keys.BOLD_TEXT] = s.getBoolean("boldText")
+            if (s.has("reduceMotion")) it[Keys.REDUCE_MOTION] = s.getBoolean("reduceMotion")
+            if (s.has("hapticsEnabled")) it[Keys.HAPTICS] = s.getBoolean("hapticsEnabled")
+            if (s.has("speakLabels")) it[Keys.SPEAK_LABELS] = s.getBoolean("speakLabels")
+            if (s.has("tileOpacity")) it[Keys.TILE_OPACITY] = s.getDouble("tileOpacity").toFloat().coerceIn(0.35f, 1f)
+            if (s.has("showMoreTiles")) it[Keys.SHOW_MORE_TILES] = s.getBoolean("showMoreTiles")
+            if (s.has("wallpaperMode")) it[Keys.WALLPAPER_MODE] = s.getString("wallpaperMode")
+            if (s.has("directCallEnabled")) it[Keys.DIRECT_CALL] = s.getBoolean("directCallEnabled")
+            if (s.has("desktopUserAgent")) it[Keys.DESKTOP_UA] = s.getBoolean("desktopUserAgent")
+            if (s.has("browserHomeUrl")) it[Keys.BROWSER_HOME] = s.getString("browserHomeUrl")
+            if (s.has("fullScreenEnabled")) it[Keys.FULL_SCREEN] = s.getBoolean("fullScreenEnabled")
+            if (s.has("languageCode")) it[Keys.LANGUAGE_CODE] = s.getString("languageCode")
         }
     }
 
@@ -154,4 +199,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setBrowserHomeUrl(url: String) { context.metroDataStore.edit { it[Keys.BROWSER_HOME] = url } }
     suspend fun setFilesTreeUri(uri: String) { context.metroDataStore.edit { it[Keys.FILES_TREE_URI] = uri } }
     suspend fun setFullScreenEnabled(value: Boolean) { context.metroDataStore.edit { it[Keys.FULL_SCREEN] = value } }
+    suspend fun setLanguageCode(code: String) { context.metroDataStore.edit { it[Keys.LANGUAGE_CODE] = code } }
+    suspend fun setPinLockEnabled(value: Boolean) { context.metroDataStore.edit { it[Keys.PIN_LOCK] = value } }
+    suspend fun setBiometricEnabled(value: Boolean) { context.metroDataStore.edit { it[Keys.BIOMETRIC_ENABLED] = value } }
+    suspend fun setAutoLockOnResume(value: Boolean) { context.metroDataStore.edit { it[Keys.AUTO_LOCK] = value } }
+    suspend fun setLockedAppIdsCsv(csv: String) { context.metroDataStore.edit { it[Keys.LOCKED_APPS] = csv } }
+    suspend fun setHiddenAppIdsCsv(csv: String) { context.metroDataStore.edit { it[Keys.HIDDEN_APPS] = csv } }
 }
