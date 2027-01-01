@@ -105,12 +105,90 @@ fun Wp8CapacitiveNavBar(
     onBack: () -> Unit,
     onHome: () -> Unit,
     onSearch: () -> Unit,
+    heightDp: Int = 50,
+    opacity: Float = 1.0f,
+    swapButtons: Boolean = false,
+    showSearch: Boolean = true,
+    iconStyle: String = "classic",
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
-    val fg = cs.onBackground.copy(alpha = 0.88f)
-    val barBg = if (extras.isDark) Color.Black else Color(0xFFF3F3F3)
+    val fg = cs.onBackground.copy(alpha = (0.88f * opacity).coerceIn(0.35f, 1f))
+    val baseBg = if (extras.isDark) Color.Black else Color(0xFFF3F3F3)
+    val barBg = baseBg.copy(alpha = opacity.coerceIn(0.4f, 1f))
+    val barH = heightDp.coerceIn(42, 68).dp
+    val iconSize = when (iconStyle) {
+        "minimal" -> 18.dp
+        "outlined" -> 20.dp
+        else -> 22.dp
+    }
+
+    val backKey: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            modifier = m
+                .height(barH)
+                .clickable(role = Role.Button, onClick = onBack)
+                .testTag("wp8_nav_back")
+                .semantics { contentDescription = "Back" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (iconStyle == "outlined") {
+                Box(
+                    modifier = Modifier.size(34.dp).border(1.5.dp, fg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize))
+                }
+            } else {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize))
+            }
+        }
+    }
+
+    val homeKey: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            modifier = m
+                .height(barH)
+                .clickable(role = Role.Button, onClick = onHome)
+                .testTag("wp8_nav_start")
+                .semantics { contentDescription = "Start screen" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (iconStyle == "outlined") {
+                Box(
+                    modifier = Modifier.size(34.dp).border(1.5.dp, fg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LumiaStartLogoKey(tint = fg)
+                }
+            } else {
+                LumiaStartLogoKey(tint = fg)
+            }
+        }
+    }
+
+    val searchKey: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            modifier = m
+                .height(barH)
+                .clickable(role = Role.Button, onClick = onSearch)
+                .testTag("wp8_nav_search")
+                .semantics { contentDescription = "Search phone and web" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (iconStyle == "outlined") {
+                Box(
+                    modifier = Modifier.size(34.dp).border(1.5.dp, fg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize))
+                }
+            } else {
+                Icon(Icons.Default.Search, contentDescription = null, tint = fg, modifier = Modifier.size(iconSize))
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -120,62 +198,23 @@ fun Wp8CapacitiveNavBar(
     ) {
         HorizontalDivider(
             thickness = if (extras.highContrast) 1.5.dp else 0.5.dp,
-            color = extras.borderColor.copy(alpha = if (extras.highContrast) 1f else 0.5f),
+            color = extras.borderColor.copy(alpha = (if (extras.highContrast) 1f else 0.5f) * opacity),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .height(barH),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            // Back capacitive key
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .testTag("wp8_nav_back")
-                    .semantics { contentDescription = "Back" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            // Iconic Windows Phone 8 Start perspective logo key
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-                    .clickable(role = Role.Button, onClick = onHome)
-                    .testTag("wp8_nav_start")
-                    .semantics { contentDescription = "Start screen" },
-                contentAlignment = Alignment.Center,
-            ) {
-                LumiaStartLogoKey(tint = fg)
-            }
-
-            // Universal Search capacitive key
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-                    .clickable(role = Role.Button, onClick = onSearch)
-                    .testTag("wp8_nav_search")
-                    .semantics { contentDescription = "Search phone and web" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(22.dp),
-                )
+            if (swapButtons) {
+                if (showSearch) searchKey(Modifier.weight(1f))
+                homeKey(Modifier.weight(1f))
+                backKey(Modifier.weight(1f))
+            } else {
+                backKey(Modifier.weight(1f))
+                homeKey(Modifier.weight(1f))
+                if (showSearch) searchKey(Modifier.weight(1f))
             }
         }
     }
@@ -513,6 +552,11 @@ fun Wp8ActionCenterShade(
                         HubRoute.PHONE,
                         HubRoute.SMS,
                         HubRoute.CONTACTS,
+                        HubRoute.PHOTOS,
+                        HubRoute.WEATHER,
+                        HubRoute.TV,
+                        HubRoute.RADIO,
+                        HubRoute.STORE,
                         HubRoute.BROWSER,
                         HubRoute.MUSIC,
                         HubRoute.VIDEO,

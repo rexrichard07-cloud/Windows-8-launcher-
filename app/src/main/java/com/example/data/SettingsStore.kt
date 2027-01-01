@@ -35,13 +35,31 @@ data class LauncherSettings(
     val desktopUserAgent: Boolean = false,
     val browserHomeUrl: String = "https://duckduckgo.com",
     val savedFilesTreeUri: String = "",
-    val fullScreenEnabled: Boolean = false,
+    val fullScreenEnabled: Boolean = true,
     val languageCode: String = "",
     val pinLockEnabled: Boolean = false,
     val biometricEnabled: Boolean = false,
     val autoLockOnResume: Boolean = false,
     val lockedAppIdsCsv: String = "",
     val hiddenAppIdsCsv: String = "",
+    // Customizable bottom WP8 navigation bar
+    val showNavBar: Boolean = true,
+    val navBarHeightDp: Int = 50,
+    val navBarOpacity: Float = 1.0f,
+    val navBarSwapButtons: Boolean = false,
+    val navBarShowSearch: Boolean = true,
+    val navBarIconStyle: String = "classic", // "classic", "outlined", "minimal"
+    // Built-in Lumia ringtones
+    val selectedRingtoneId: String = "lumia_chime",
+    val selectedNotificationToneId: String = "message_pop",
+    // Weather preferences
+    val weatherUnitF: Boolean = false,
+    val weatherCityLabel: String = "",
+    val weatherCityLat: Float = 0f,
+    val weatherCityLon: Float = 0f,
+    // Custom TV & Radio JSON arrays
+    val customTvChannelsJson: String = "[]",
+    val customRadioStationsJson: String = "[]",
 )
 
 class SettingsStore(private val context: Context) {
@@ -73,6 +91,24 @@ class SettingsStore(private val context: Context) {
         val LOCKED_APPS = stringPreferencesKey("locked_app_ids")
         val HIDDEN_APPS = stringPreferencesKey("hidden_app_ids")
 
+        val SHOW_NAV_BAR = booleanPreferencesKey("show_nav_bar")
+        val NAV_BAR_HEIGHT = androidx.datastore.preferences.core.intPreferencesKey("nav_bar_height_dp")
+        val NAV_BAR_OPACITY = floatPreferencesKey("nav_bar_opacity")
+        val NAV_BAR_SWAP = booleanPreferencesKey("nav_bar_swap")
+        val NAV_BAR_SEARCH = booleanPreferencesKey("nav_bar_search")
+        val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
+
+        val RINGTONE_ID = stringPreferencesKey("selected_ringtone_id")
+        val NOTIF_TONE_ID = stringPreferencesKey("selected_notif_tone_id")
+
+        val WEATHER_UNIT_F = booleanPreferencesKey("weather_unit_f")
+        val WEATHER_CITY_LABEL = stringPreferencesKey("weather_city_label")
+        val WEATHER_CITY_LAT = floatPreferencesKey("weather_city_lat")
+        val WEATHER_CITY_LON = floatPreferencesKey("weather_city_lon")
+
+        val CUSTOM_TV_JSON = stringPreferencesKey("custom_tv_channels_json")
+        val CUSTOM_RADIO_JSON = stringPreferencesKey("custom_radio_stations_json")
+
         fun hubColor(routeKey: String) = stringPreferencesKey("hub_color_$routeKey")
         fun hubOptA(routeKey: String) = booleanPreferencesKey("hub_optA_$routeKey")
         fun hubOptB(routeKey: String) = booleanPreferencesKey("hub_optB_$routeKey")
@@ -100,13 +136,27 @@ class SettingsStore(private val context: Context) {
             desktopUserAgent = prefs[Keys.DESKTOP_UA] ?: false,
             browserHomeUrl = prefs[Keys.BROWSER_HOME] ?: "https://duckduckgo.com",
             savedFilesTreeUri = prefs[Keys.FILES_TREE_URI] ?: "",
-            fullScreenEnabled = prefs[Keys.FULL_SCREEN] ?: false,
+            fullScreenEnabled = prefs[Keys.FULL_SCREEN] ?: true,
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "",
             pinLockEnabled = prefs[Keys.PIN_LOCK] ?: false,
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             autoLockOnResume = prefs[Keys.AUTO_LOCK] ?: false,
             lockedAppIdsCsv = prefs[Keys.LOCKED_APPS] ?: "",
             hiddenAppIdsCsv = prefs[Keys.HIDDEN_APPS] ?: "",
+            showNavBar = prefs[Keys.SHOW_NAV_BAR] ?: true,
+            navBarHeightDp = prefs[Keys.NAV_BAR_HEIGHT] ?: 50,
+            navBarOpacity = prefs[Keys.NAV_BAR_OPACITY] ?: 1.0f,
+            navBarSwapButtons = prefs[Keys.NAV_BAR_SWAP] ?: false,
+            navBarShowSearch = prefs[Keys.NAV_BAR_SEARCH] ?: true,
+            navBarIconStyle = prefs[Keys.NAV_BAR_STYLE] ?: "classic",
+            selectedRingtoneId = prefs[Keys.RINGTONE_ID] ?: "lumia_chime",
+            selectedNotificationToneId = prefs[Keys.NOTIF_TONE_ID] ?: "message_pop",
+            weatherUnitF = prefs[Keys.WEATHER_UNIT_F] ?: false,
+            weatherCityLabel = prefs[Keys.WEATHER_CITY_LABEL] ?: "",
+            weatherCityLat = prefs[Keys.WEATHER_CITY_LAT] ?: 0f,
+            weatherCityLon = prefs[Keys.WEATHER_CITY_LON] ?: 0f,
+            customTvChannelsJson = prefs[Keys.CUSTOM_TV_JSON] ?: "[]",
+            customRadioStationsJson = prefs[Keys.CUSTOM_RADIO_JSON] ?: "[]",
         )
     }
 
@@ -137,6 +187,11 @@ class SettingsStore(private val context: Context) {
             music = load(HubRoute.MUSIC, d.music),
             whatsapp = load(HubRoute.WHATSAPP, d.whatsapp),
             notifications = load(HubRoute.NOTIFICATIONS, d.notifications),
+            photos = load(HubRoute.PHOTOS, d.photos),
+            weather = load(HubRoute.WEATHER, d.weather),
+            tv = load(HubRoute.TV, d.tv),
+            store = load(HubRoute.STORE, d.store),
+            radio = load(HubRoute.RADIO, d.radio),
         )
     }
 
@@ -205,4 +260,25 @@ class SettingsStore(private val context: Context) {
     suspend fun setAutoLockOnResume(value: Boolean) { context.metroDataStore.edit { it[Keys.AUTO_LOCK] = value } }
     suspend fun setLockedAppIdsCsv(csv: String) { context.metroDataStore.edit { it[Keys.LOCKED_APPS] = csv } }
     suspend fun setHiddenAppIdsCsv(csv: String) { context.metroDataStore.edit { it[Keys.HIDDEN_APPS] = csv } }
+
+    suspend fun setShowNavBar(value: Boolean) { context.metroDataStore.edit { it[Keys.SHOW_NAV_BAR] = value } }
+    suspend fun setNavBarHeightDp(dp: Int) { context.metroDataStore.edit { it[Keys.NAV_BAR_HEIGHT] = dp.coerceIn(42, 68) } }
+    suspend fun setNavBarOpacity(opacity: Float) { context.metroDataStore.edit { it[Keys.NAV_BAR_OPACITY] = opacity.coerceIn(0.4f, 1.0f) } }
+    suspend fun setNavBarSwapButtons(value: Boolean) { context.metroDataStore.edit { it[Keys.NAV_BAR_SWAP] = value } }
+    suspend fun setNavBarShowSearch(value: Boolean) { context.metroDataStore.edit { it[Keys.NAV_BAR_SEARCH] = value } }
+    suspend fun setNavBarIconStyle(style: String) { context.metroDataStore.edit { it[Keys.NAV_BAR_STYLE] = style } }
+
+    suspend fun setSelectedRingtoneId(id: String) { context.metroDataStore.edit { it[Keys.RINGTONE_ID] = id } }
+    suspend fun setSelectedNotificationToneId(id: String) { context.metroDataStore.edit { it[Keys.NOTIF_TONE_ID] = id } }
+
+    suspend fun setWeatherUnitF(value: Boolean) { context.metroDataStore.edit { it[Keys.WEATHER_UNIT_F] = value } }
+    suspend fun setWeatherCityOverride(label: String, lat: Double, lon: Double) {
+        context.metroDataStore.edit {
+            it[Keys.WEATHER_CITY_LABEL] = label
+            it[Keys.WEATHER_CITY_LAT] = lat.toFloat()
+            it[Keys.WEATHER_CITY_LON] = lon.toFloat()
+        }
+    }
+    suspend fun setCustomTvChannelsJson(json: String) { context.metroDataStore.edit { it[Keys.CUSTOM_TV_JSON] = json } }
+    suspend fun setCustomRadioStationsJson(json: String) { context.metroDataStore.edit { it[Keys.CUSTOM_RADIO_JSON] = json } }
 }

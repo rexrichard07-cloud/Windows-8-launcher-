@@ -35,7 +35,12 @@ enum class HubRoute(val key: String, val label: String) {
     VIDEO("video", "video"),
     MUSIC("music", "music"),
     WHATSAPP("whatsapp", "whatsapp"),
-    NOTIFICATIONS("notifications", "notifications");
+    NOTIFICATIONS("notifications", "notifications"),
+    PHOTOS("photos", "photos"),
+    WEATHER("weather", "weather"),
+    TV("tv", "live tv"),
+    STORE("store", "store"),
+    RADIO("radio", "fm radio");
 
     companion object {
         fun fromKey(key: String): HubRoute? = entries.firstOrNull { it.key == key }
@@ -183,6 +188,11 @@ fun defaultStartTiles(): List<PinnedTile> = listOf(
     PinnedTile("hub_music", "Music", "hub", HubRoute.MUSIC.key, TileSize.WIDE.code, "music", 12, true),
     PinnedTile("hub_whatsapp", "WhatsApp", "hub", HubRoute.WHATSAPP.key, TileSize.MEDIUM.code, "whatsapp", 13, false),
     PinnedTile("hub_notifications", "Notifications", "hub", HubRoute.NOTIFICATIONS.key, TileSize.SMALL.code, "accent", 14, true),
+    PinnedTile("hub_photos", "Photos", "hub", HubRoute.PHOTOS.key, TileSize.WIDE.code, "accent", 15, true),
+    PinnedTile("hub_weather", "Weather", "hub", HubRoute.WEATHER.key, TileSize.MEDIUM.code, "cyan", 16, true),
+    PinnedTile("hub_tv", "Live TV", "hub", HubRoute.TV.key, TileSize.MEDIUM.code, "crimson", 17, false),
+    PinnedTile("hub_store", "Store", "hub", HubRoute.STORE.key, TileSize.MEDIUM.code, "emerald", 18, false),
+    PinnedTile("hub_radio", "FM Radio", "hub", HubRoute.RADIO.key, TileSize.MEDIUM.code, "orange", 19, true),
 )
 
 fun defaultBookmarks(): List<BrowserBookmark> = listOf(

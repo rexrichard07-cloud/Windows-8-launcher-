@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -43,7 +44,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -53,20 +56,25 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -114,6 +122,15 @@ private data class BrowserTabState(
     var url: String = "",
 )
 
+private fun applyWebViewContrast(webView: WebView?, contrast: Float) {
+    webView ?: return
+    val pct = (contrast * 100f).toInt().coerceIn(50, 180)
+    webView.evaluateJavascript(
+        "(function(){var s=document.getElementById('wp1020-video-contrast');if(!s){s=document.createElement('style');s.id='wp1020-video-contrast';document.head.appendChild(s);}s.textContent='video{filter:contrast($pct%) !important;}';})();",
+        null,
+    )
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ExplorerBrowserScreen(
@@ -133,6 +150,7 @@ fun ExplorerBrowserScreen(
     onClearHistory: () -> Unit,
     onToggleDesktopUa: (Boolean) -> Unit,
     onPlayInVideoPlayer: (String) -> Unit = {},
+    onMediaChromeHiddenChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -156,6 +174,14 @@ fun ExplorerBrowserScreen(
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var fileUploadCallback by remember { mutableStateOf<android.webkit.ValueCallback<Array<android.net.Uri>>?>(null) }
+    val audioManager = remember { context.getSystemService(AudioManager::class.java) }
+    var showMediaAdjust by remember { mutableStateOf(false) }
+    var volumeRatio by remember {
+        val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+        val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
+        mutableFloatStateOf((cur / max.toFloat()).coerceIn(0f, 1f))
+    }
+    var contrastValue by remember { mutableFloatStateOf(1.0f) }
 
     val fileChooserLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(),
@@ -207,10 +233,15 @@ fun ExplorerBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            onMediaChromeHiddenChanged(false)
             runCatching { android.webkit.CookieManager.getInstance().flush() }
             webViewRef?.destroy()
             webViewRef = null
         }
+    }
+
+    LaunchedEffect(customFullscreenView != null) {
+        onMediaChromeHiddenChanged(customFullscreenView != null)
     }
 
     if (customFullscreenView != null) {
@@ -269,6 +300,15 @@ fun ExplorerBrowserScreen(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .clickable { showMediaAdjust = !showMediaAdjust }
+                            .semantics { contentDescription = "Video volume and contrast" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = if (showMediaAdjust) hubColor else cs.onBackground, modifier = Modifier.size(20.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
                             .clickable { SystemActionsHelper.openExternalUrl(context, currentUrl) }
                             .semantics { contentDescription = "Open page externally" },
                         contentAlignment = Alignment.Center,
@@ -278,6 +318,47 @@ fun ExplorerBrowserScreen(
                 }
             },
         )
+
+        if (showMediaAdjust && currentUrl.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(extras.appBarBg)
+                    .border(0.5.dp, hubColor)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = hubColor, modifier = Modifier.size(18.dp))
+                    Text("Vol ${(volumeRatio * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = volumeRatio,
+                        onValueChange = { r ->
+                            volumeRatio = r
+                            audioManager?.let { am ->
+                                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, (r * max).toInt(), 0)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Contrast, contentDescription = null, tint = hubColor, modifier = Modifier.size(18.dp))
+                    Text("Con ${(contrastValue * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = contrastValue,
+                        valueRange = 0.5f..1.8f,
+                        onValueChange = { c ->
+                            contrastValue = c
+                            applyWebViewContrast(webViewRef, c)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                    )
+                }
+            }
+        }
 
         if (isLoading && showProgressBar && overlayMode == "none" && currentUrl.isNotBlank()) {
             LinearProgressIndicator(
@@ -560,6 +641,7 @@ fun ExplorerBrowserScreen(
                                                     tabs[activeTabIndex] = tabs[activeTabIndex].copy(title = title.ifBlank { url }, url = url)
                                                     onRecordHistory(title, url)
                                                 }
+                                                applyWebViewContrast(view, contrastValue)
                                                 runCatching { android.webkit.CookieManager.getInstance().flush() }
                                             }
 
@@ -763,12 +845,15 @@ fun DedicatedWebHubScreen(
     brandColor: Color,
     showNavBar: Boolean = true,
     showBatteryPercent: Boolean = false,
+    enableVideoTools: Boolean = false,
+    onMediaChromeHiddenChanged: (Boolean) -> Unit = {},
     onOpenHubSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
+    val audioManager = remember { context.getSystemService(AudioManager::class.java) }
 
     var currentUrl by remember { mutableStateOf(homeUrl) }
     var progress by remember { mutableIntStateOf(0) }
@@ -777,10 +862,25 @@ fun DedicatedWebHubScreen(
     var canGoForward by remember { mutableStateOf(false) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var showMediaAdjust by remember { mutableStateOf(false) }
+    var chromeHidden by remember { mutableStateOf(false) }
+    var lastTouchMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var volumeRatio by remember {
+        val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+        val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
+        mutableFloatStateOf((cur / max.toFloat()).coerceIn(0f, 1f))
+    }
+    var contrastValue by remember { mutableFloatStateOf(1.0f) }
+
+    val isWatchingVideo = enableVideoTools && (currentUrl.contains("/watch") || currentUrl.contains("/shorts") || customFullscreenView != null)
 
     BackHandler {
         when {
             customFullscreenView != null -> customFullscreenView = null
+            chromeHidden -> {
+                chromeHidden = false
+                onMediaChromeHiddenChanged(false)
+            }
             canGoBack -> webViewRef?.goBack()
             else -> onBack()
         }
@@ -788,8 +888,22 @@ fun DedicatedWebHubScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            onMediaChromeHiddenChanged(false)
             webViewRef?.destroy()
             webViewRef = null
+        }
+    }
+
+    LaunchedEffect(isWatchingVideo, chromeHidden, showMediaAdjust, lastTouchMs) {
+        if (!isWatchingVideo) {
+            chromeHidden = false
+            onMediaChromeHiddenChanged(false)
+        } else if (!chromeHidden && !showMediaAdjust) {
+            delay(2000L)
+            if (System.currentTimeMillis() - lastTouchMs >= 1950L && isWatchingVideo) {
+                chromeHidden = true
+                onMediaChromeHiddenChanged(true)
+            }
         }
     }
 
@@ -801,39 +915,95 @@ fun DedicatedWebHubScreen(
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(cs.background)) {
-        MetroHubHeader(
-            appTitle = title,
-            onBack = onBack,
-            accentOverride = brandColor,
-            showBatteryPercent = showBatteryPercent,
-            onOpenHubSettings = onOpenHubSettings,
-            trailing = {
-                Box(
-                    modifier = Modifier.size(48.dp).clickable { webViewRef?.loadUrl(homeUrl) }
-                        .semantics { contentDescription = "$title home" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Home, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(22.dp))
-                }
-                Box(
-                    modifier = Modifier.size(48.dp).clickable { webViewRef?.reload() }
-                        .semantics { contentDescription = "Refresh $title" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(22.dp))
-                }
-                Box(
-                    modifier = Modifier.size(48.dp).clickable { SystemActionsHelper.openExternalUrl(context, currentUrl) }
-                        .semantics { contentDescription = "Open $title in external app" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
-                }
-            },
-        )
+    Column(modifier = Modifier.fillMaxSize().background(if (chromeHidden) Color.Black else cs.background)) {
+        if (!chromeHidden) {
+            MetroHubHeader(
+                appTitle = title,
+                onBack = onBack,
+                accentOverride = brandColor,
+                showBatteryPercent = showBatteryPercent,
+                onOpenHubSettings = onOpenHubSettings,
+                trailing = {
+                    if (enableVideoTools) {
+                        Box(
+                            modifier = Modifier.size(48.dp).clickable {
+                                lastTouchMs = System.currentTimeMillis()
+                                showMediaAdjust = !showMediaAdjust
+                            }.semantics { contentDescription = "Volume and contrast" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, tint = if (showMediaAdjust) brandColor else cs.onBackground, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.size(48.dp).clickable { webViewRef?.loadUrl(homeUrl) }
+                            .semantics { contentDescription = "$title home" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Home, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(22.dp))
+                    }
+                    Box(
+                        modifier = Modifier.size(48.dp).clickable { webViewRef?.reload() }
+                            .semantics { contentDescription = "Refresh $title" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(22.dp))
+                    }
+                    Box(
+                        modifier = Modifier.size(48.dp).clickable { SystemActionsHelper.openExternalUrl(context, currentUrl) }
+                            .semantics { contentDescription = "Open $title in external app" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = cs.onBackground, modifier = Modifier.size(20.dp))
+                    }
+                },
+            )
+        }
 
-        if (isLoading) {
+        if (showMediaAdjust && enableVideoTools && !chromeHidden) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(extras.appBarBg)
+                    .border(0.5.dp, brandColor)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = brandColor, modifier = Modifier.size(18.dp))
+                    Text("Vol ${(volumeRatio * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = volumeRatio,
+                        onValueChange = { r ->
+                            lastTouchMs = System.currentTimeMillis()
+                            volumeRatio = r
+                            audioManager?.let { am ->
+                                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, (r * max).toInt(), 0)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = brandColor, activeTrackColor = brandColor),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Contrast, contentDescription = null, tint = brandColor, modifier = Modifier.size(18.dp))
+                    Text("Con ${(contrastValue * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = cs.onBackground, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = contrastValue,
+                        valueRange = 0.5f..1.8f,
+                        onValueChange = { c ->
+                            lastTouchMs = System.currentTimeMillis()
+                            contrastValue = c
+                            applyWebViewContrast(webViewRef, c)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = brandColor, activeTrackColor = brandColor),
+                    )
+                }
+            }
+        }
+
+        if (isLoading && !chromeHidden) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
@@ -867,6 +1037,7 @@ fun DedicatedWebHubScreen(
                             isLoading = false
                             canGoBack = view?.canGoBack() == true
                             canGoForward = view?.canGoForward() == true
+                            if (enableVideoTools) applyWebViewContrast(view, contrastValue)
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -876,10 +1047,22 @@ fun DedicatedWebHubScreen(
 
                         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                             customFullscreenView = view
+                            if (enableVideoTools) onMediaChromeHiddenChanged(true)
                         }
 
                         override fun onHideCustomView() {
                             customFullscreenView = null
+                            if (enableVideoTools) onMediaChromeHiddenChanged(false)
+                        }
+                    }
+                    if (enableVideoTools) {
+                        setOnTouchListener { _, _ ->
+                            lastTouchMs = System.currentTimeMillis()
+                            if (chromeHidden) {
+                                chromeHidden = false
+                                onMediaChromeHiddenChanged(false)
+                            }
+                            false
                         }
                     }
                     loadUrl(homeUrl)
@@ -889,7 +1072,7 @@ fun DedicatedWebHubScreen(
             update = { webViewRef = it },
         )
 
-        if (showNavBar) {
+        if (showNavBar && !chromeHidden) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1285,6 +1468,7 @@ fun YouTubeHubScreen(
     hubColor: Color = BrandYouTubeRed,
     showNavBar: Boolean = true,
     showBatteryPercent: Boolean = false,
+    onMediaChromeHiddenChanged: (Boolean) -> Unit = {},
     onOpenHubSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -1294,6 +1478,8 @@ fun YouTubeHubScreen(
         brandColor = hubColor,
         showNavBar = showNavBar,
         showBatteryPercent = showBatteryPercent,
+        enableVideoTools = true,
+        onMediaChromeHiddenChanged = onMediaChromeHiddenChanged,
         onOpenHubSettings = onOpenHubSettings,
         onBack = onBack,
     )

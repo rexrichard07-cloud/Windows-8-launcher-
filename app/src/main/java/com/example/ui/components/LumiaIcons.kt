@@ -49,6 +49,11 @@ fun LumiaHubIcon(
             HubRoute.WHATSAPP -> drawChatCallBubbleIcon(tint, cutoutColor)
             HubRoute.CONTACTS -> drawLumiaPeopleIcon(tint, cutoutColor)
             HubRoute.NOTIFICATIONS -> drawLumiaBellIcon(tint)
+            HubRoute.PHOTOS -> drawLumiaPhotosIcon(tint, cutoutColor)
+            HubRoute.WEATHER -> drawLumiaWeatherIcon(tint)
+            HubRoute.TV -> drawLumiaTvIcon(tint)
+            HubRoute.STORE -> drawLumiaStoreIcon(tint, cutoutColor)
+            HubRoute.RADIO -> drawLumiaRadioIcon(tint, cutoutColor)
             HubRoute.HOME -> drawLumiaWindowsFlag(tint)
         }
     }
@@ -487,4 +492,99 @@ private fun DrawScope.drawLumiaBellIcon(tint: Color) {
     }
     drawPath(bell, color = tint)
     drawCircle(color = tint, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.82f))
+}
+
+private fun DrawScope.drawLumiaPhotosIcon(tint: Color, cutoutColor: Color) {
+    val w = size.width
+    val h = size.height
+    drawRect(
+        color = tint,
+        topLeft = Offset(w * 0.12f, h * 0.18f),
+        size = Size(w * 0.76f, h * 0.64f),
+        style = Stroke(width = w * 0.07f),
+    )
+    drawCircle(color = tint, radius = w * 0.08f, center = Offset(w * 0.34f, h * 0.36f))
+    val mountain = Path().apply {
+        moveTo(w * 0.18f, h * 0.76f)
+        lineTo(w * 0.42f, h * 0.48f)
+        lineTo(w * 0.58f, h * 0.64f)
+        lineTo(w * 0.69f, h * 0.52f)
+        lineTo(w * 0.83f, h * 0.76f)
+        close()
+    }
+    drawPath(mountain, color = tint)
+    drawLine(cutoutColor, Offset(w * 0.52f, h * 0.56f), Offset(w * 0.60f, h * 0.64f), strokeWidth = w * 0.025f)
+}
+
+private fun DrawScope.drawLumiaWeatherIcon(tint: Color) {
+    val w = size.width
+    val h = size.height
+    // Sun disc + crisp cloud silhouette
+    drawCircle(color = tint.copy(alpha = 0.88f), radius = w * 0.15f, center = Offset(w * 0.63f, h * 0.32f))
+    val cloud = Path().apply {
+        moveTo(w * 0.24f, h * 0.74f)
+        lineTo(w * 0.74f, h * 0.74f)
+        cubicTo(w * 0.88f, h * 0.74f, w * 0.88f, h * 0.50f, w * 0.72f, h * 0.48f)
+        cubicTo(w * 0.68f, h * 0.30f, w * 0.40f, h * 0.30f, w * 0.36f, h * 0.49f)
+        cubicTo(w * 0.16f, h * 0.50f, w * 0.14f, h * 0.74f, w * 0.24f, h * 0.74f)
+        close()
+    }
+    drawPath(cloud, color = tint)
+}
+
+private fun DrawScope.drawLumiaTvIcon(tint: Color) {
+    val w = size.width
+    val h = size.height
+    // Broadcast antenna ears
+    drawLine(tint, Offset(w * 0.50f, h * 0.28f), Offset(w * 0.30f, h * 0.12f), strokeWidth = w * 0.06f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.50f, h * 0.28f), Offset(w * 0.70f, h * 0.12f), strokeWidth = w * 0.06f, cap = StrokeCap.Round)
+    // Sharp WP8 TV frame
+    drawRect(
+        color = tint,
+        topLeft = Offset(w * 0.12f, h * 0.28f),
+        size = Size(w * 0.76f, h * 0.54f),
+        style = Stroke(width = w * 0.07f),
+    )
+    drawRect(color = tint, topLeft = Offset(w * 0.30f, h * 0.84f), size = Size(w * 0.40f, h * 0.06f))
+    val play = Path().apply {
+        moveTo(w * 0.42f, h * 0.42f)
+        lineTo(w * 0.64f, h * 0.55f)
+        lineTo(w * 0.42f, h * 0.68f)
+        close()
+    }
+    drawPath(play, color = tint)
+}
+
+private fun DrawScope.drawLumiaStoreIcon(tint: Color, cutoutColor: Color) {
+    val w = size.width
+    val h = size.height
+    // Iconic WP8 shopping bag with 4-pane window cutout
+    drawArc(
+        color = tint,
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(w * 0.32f, h * 0.12f),
+        size = Size(w * 0.36f, h * 0.36f),
+        style = Stroke(width = w * 0.075f, cap = StrokeCap.Butt),
+    )
+    drawRect(color = tint, topLeft = Offset(w * 0.16f, h * 0.30f), size = Size(w * 0.68f, h * 0.56f))
+    // 4-pane tile mark cut out
+    val pW = w * 0.14f
+    val pH = h * 0.11f
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.33f, h * 0.44f), size = Size(pW, pH))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.52f, h * 0.44f), size = Size(pW, pH))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.33f, h * 0.60f), size = Size(pW, pH))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.52f, h * 0.60f), size = Size(pW, pH))
+}
+
+private fun DrawScope.drawLumiaRadioIcon(tint: Color, cutoutColor: Color) {
+    val w = size.width
+    val h = size.height
+    drawLine(tint, Offset(w * 0.22f, h * 0.30f), Offset(w * 0.74f, h * 0.12f), strokeWidth = w * 0.06f, cap = StrokeCap.Round)
+    drawRect(color = tint, topLeft = Offset(w * 0.12f, h * 0.30f), size = Size(w * 0.76f, h * 0.54f))
+    drawCircle(color = cutoutColor, radius = w * 0.13f, center = Offset(w * 0.34f, h * 0.58f))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.56f, h * 0.45f), size = Size(w * 0.22f, h * 0.06f))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.56f, h * 0.56f), size = Size(w * 0.22f, h * 0.06f))
+    drawRect(color = cutoutColor, topLeft = Offset(w * 0.56f, h * 0.67f), size = Size(w * 0.22f, h * 0.06f))
 }

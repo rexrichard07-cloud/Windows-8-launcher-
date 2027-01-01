@@ -88,12 +88,16 @@ import com.example.data.AllHubConfigs
 import com.example.data.AndroidSystemSnapshot
 import com.example.data.CalendarEvent
 import com.example.data.CallRecord
+import com.example.data.DevicePhotoItem
 import com.example.data.HubRoute
 import com.example.data.InstalledApp
 import com.example.data.LauncherSettings
+import com.example.data.NotificationItem
 import com.example.data.PinnedTile
 import com.example.data.SmsRecord
 import com.example.data.TileSize
+import com.example.data.WeatherData
+import com.example.data.WeatherRepository
 import com.example.ui.components.LumiaHubIcon
 import com.example.ui.components.LumiaStatusBar
 import com.example.ui.components.contentColorFor
@@ -114,6 +118,9 @@ fun HomeAndAppsPager(
     smsMessages: List<SmsRecord>,
     callLog: List<CallRecord>,
     events: List<CalendarEvent>,
+    notifications: List<NotificationItem> = emptyList(),
+    weatherData: WeatherData? = null,
+    photoPreviews: List<DevicePhotoItem> = emptyList(),
     onTileClick: (PinnedTile) -> Unit,
     onTileResize: (PinnedTile) -> Unit,
     onTileMove: (PinnedTile, Int) -> Unit,
@@ -127,6 +134,15 @@ fun HomeAndAppsPager(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
+
+    val missedCalls = remember(callLog) { callLog.count { it.callType == "missed" } }
+    val unreadSms = remember(smsMessages) { smsMessages.count { !it.isOutgoing && !it.isRead } }
+    val unreadNotifsByPkg = remember(notifications) {
+        notifications.filter { !it.isRead }.groupingBy { it.packageName }.eachCount()
+    }
+    val totalUnreadNotifs = remember(notifications, missedCalls, unreadSms) {
+        notifications.count { !it.isRead } + missedCalls + unreadSms
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(cs.background)) {
         val bgAlpha = if (pagerState.currentPage == 0) 1f else 0.16f
@@ -145,6 +161,12 @@ fun HomeAndAppsPager(
                     smsMessages = smsMessages,
                     callLog = callLog,
                     events = events,
+                    missedCalls = missedCalls,
+                    unreadSms = unreadSms,
+                    unreadNotifsByPkg = unreadNotifsByPkg,
+                    totalUnreadNotifs = totalUnreadNotifs,
+                    weatherData = weatherData,
+                    photoPreviews = photoPreviews,
                     onTileClick = onTileClick,
                     onTileResize = onTileResize,
                     onTileMove = onTileMove,
@@ -160,6 +182,10 @@ fun HomeAndAppsPager(
                     settings = settings,
                     hubConfigs = hubConfigs,
                     apps = apps,
+                    missedCalls = missedCalls,
+                    unreadSms = unreadSms,
+                    unreadNotifsByPkg = unreadNotifsByPkg,
+                    totalUnreadNotifs = totalUnreadNotifs,
                     isPinned = isPinned,
                     onAppClick = onAppClick,
                     onPinApp = onPinApp,
@@ -260,6 +286,12 @@ private fun StartScreenPage(
     smsMessages: List<SmsRecord>,
     callLog: List<CallRecord>,
     events: List<CalendarEvent>,
+    missedCalls: Int,
+    unreadSms: Int,
+    unreadNotifsByPkg: Map<String, Int>,
+    totalUnreadNotifs: Int,
+    weatherData: WeatherData?,
+    photoPreviews: List<DevicePhotoItem>,
     onTileClick: (PinnedTile) -> Unit,
     onTileResize: (PinnedTile) -> Unit,
     onTileMove: (PinnedTile, Int) -> Unit,
@@ -385,6 +417,13 @@ private fun StartScreenPage(
                                 .testTag("tile_${tile.id}")
                                 .semantics { contentDescription = "${tile.title} tile, ${sizeEnum.label}" },
                         ) {
+                            val tileBadgeCount = when {
+                                route == HubRoute.PHONE -> missedCalls
+                                route == HubRoute.SMS -> unreadSms
+                                route == HubRoute.NOTIFICATIONS -> totalUnreadNotifs
+                                tile.targetType == "app" -> unreadNotifsByPkg[tile.targetValue] ?: 0
+                                else -> 0
+                            }
                             TileInnerContent(
                                 tile = tile,
                                 route = route,
@@ -392,13 +431,17 @@ private fun StartScreenPage(
                                 fg = fg,
                                 tileBg = rawBg,
                                 liveFace = liveFace,
+                                tick = tick,
                                 reduceMotion = extras.reduceMotion,
                                 showPhoneSim = hubConfigs.phone.optionB,
                                 simState = androidSnapshot.simState,
-                                smsCount = smsMessages.count { !it.isDraft },
+                                badgeCount = tileBadgeCount,
                                 latestSms = smsMessages.firstOrNull { !it.isDraft },
                                 latestCall = callLog.firstOrNull(),
                                 nextEvent = events.firstOrNull { it.dateIso >= today.toString() },
+                                weatherData = weatherData,
+                                useFahrenheit = settings.weatherUnitF,
+                                photoPreviews = photoPreviews,
                                 today = today,
                             )
 
@@ -531,25 +574,78 @@ private fun TileInnerContent(
     fg: Color,
     tileBg: Color,
     liveFace: Int,
+    tick: Int,
     reduceMotion: Boolean,
     showPhoneSim: Boolean,
     simState: String,
-    smsCount: Int,
+    badgeCount: Int,
     latestSms: SmsRecord?,
     latestCall: CallRecord?,
     nextEvent: CalendarEvent?,
+    weatherData: WeatherData?,
+    useFahrenheit: Boolean,
+    photoPreviews: List<DevicePhotoItem>,
     today: LocalDate,
 ) {
     if (size == TileSize.SMALL) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize()) {
             if (route != null) {
-                LumiaHubIcon(route = route, tint = fg, cutoutColor = tileBg, size = 36.dp)
+                LumiaHubIcon(route = route, tint = fg, cutoutColor = tileBg, size = 34.dp, modifier = Modifier.align(Alignment.Center))
             } else {
                 Icon(
                     imageVector = iconForTileTarget(tile.targetType, tile.targetValue),
                     contentDescription = null,
                     tint = fg,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(26.dp).align(Alignment.Center),
+                )
+            }
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .background(Color.White)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                        color = Color.Black,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Photos Live Tile: cycles real device photos across the entire tile!
+    if (route == HubRoute.PHOTOS && photoPreviews.isNotEmpty()) {
+        val activePhoto = photoPreviews[tick % photoPreviews.size]
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = activePhoto.contentUri,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "photos_live_tile",
+            ) { uri ->
+                AsyncImage(
+                    model = uri,
+                    contentDescription = activePhoto.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = tile.title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal),
+                    color = Color.White,
+                    maxLines = 1,
                 )
             }
         }
@@ -645,6 +741,25 @@ private fun TileInnerContent(
                         Text("Full-screen video hub", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
                     }
                 }
+            } else if (route == HubRoute.WEATHER && weatherData != null) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = WeatherRepository.formatTemp(weatherData.tempC, useFahrenheit),
+                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
+                            color = fg,
+                        )
+                        LumiaHubIcon(route = HubRoute.WEATHER, tint = fg, cutoutColor = tileBg, size = 36.dp)
+                    }
+                    Column {
+                        Text(weatherData.conditionText, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(weatherData.locationLabel, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             } else {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (route != null) {
@@ -663,13 +778,22 @@ private fun TileInnerContent(
                             modifier = Modifier.size(44.dp).align(Alignment.Center),
                         )
                     }
-                    if (route == HubRoute.SMS && smsCount > 0) {
-                        Text(
-                            text = smsCount.toString(),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
-                            color = fg,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
+                    if (badgeCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color.White))
+                            Text(
+                                text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = fg,
+                            )
+                        }
                     }
                     // Authentic Lumia 920 bottom-left label (Phone can display "No SIM" or carrier name!)
                     val labelText = if (route == HubRoute.PHONE && showPhoneSim) simState else tile.title
@@ -692,6 +816,10 @@ private fun AppListPage(
     settings: LauncherSettings,
     hubConfigs: AllHubConfigs,
     apps: List<InstalledApp>,
+    missedCalls: Int,
+    unreadSms: Int,
+    unreadNotifsByPkg: Map<String, Int>,
+    totalUnreadNotifs: Int,
     isPinned: (InstalledApp) -> Boolean,
     onAppClick: (InstalledApp) -> Unit,
     onPinApp: (InstalledApp) -> Unit,
@@ -828,30 +956,54 @@ private fun AppListPage(
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier.size(48.dp).background(tileColor),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (item.isBuiltInHub && item.hubRoute != null) {
-                                        LumiaHubIcon(
-                                            route = item.hubRoute,
-                                            tint = contentColorFor(tileColor),
-                                            cutoutColor = tileColor,
-                                            size = 32.dp,
-                                        )
-                                    } else if (item.iconBitmap != null) {
-                                        Image(
-                                            bitmap = item.iconBitmap.asImageBitmap(),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(38.dp),
-                                            contentScale = ContentScale.Fit,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = item.label.take(1).uppercase(),
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            color = contentColorFor(tileColor),
-                                        )
+                                val appBadge = when {
+                                    item.hubRoute == HubRoute.PHONE -> missedCalls
+                                    item.hubRoute == HubRoute.SMS -> unreadSms
+                                    item.hubRoute == HubRoute.NOTIFICATIONS -> totalUnreadNotifs
+                                    !item.isBuiltInHub -> unreadNotifsByPkg[item.packageName] ?: 0
+                                    else -> 0
+                                }
+                                Box(modifier = Modifier.size(48.dp)) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().background(tileColor),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (item.isBuiltInHub && item.hubRoute != null) {
+                                            LumiaHubIcon(
+                                                route = item.hubRoute,
+                                                tint = contentColorFor(tileColor),
+                                                cutoutColor = tileColor,
+                                                size = 32.dp,
+                                            )
+                                        } else if (item.iconBitmap != null) {
+                                            Image(
+                                                bitmap = item.iconBitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(38.dp),
+                                                contentScale = ContentScale.Fit,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = item.label.take(1).uppercase(),
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                color = contentColorFor(tileColor),
+                                            )
+                                        }
+                                    }
+                                    if (appBadge > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .background(extras.accent)
+                                                .border(1.dp, cs.background)
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                text = if (appBadge > 99) "99+" else appBadge.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = contentColorFor(extras.accent),
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))

@@ -57,10 +57,15 @@ import com.example.ui.screens.HomeAndAppsPager
 import com.example.ui.screens.MusicPlayerScreen
 import com.example.ui.screens.NotificationCenterScreen
 import com.example.ui.screens.PhoneScreen
+import com.example.ui.screens.PhotosScreen
 import com.example.ui.screens.PinLockOverlay
+import com.example.ui.screens.RadioScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmsScreen
+import com.example.ui.screens.StoreScreen
+import com.example.ui.screens.TvPlayerScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.WeatherScreen
 import com.example.ui.screens.WhatsAppHubScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.MetroPhoneTheme
@@ -110,6 +115,9 @@ class MainActivity : ComponentActivity() {
             val pendingVideoUrl by viewModel.pendingVideoUrl.collectAsStateWithLifecycle()
             val pendingAudioUri by viewModel.pendingAudioUri.collectAsStateWithLifecycle()
             val pendingCortanaPrompt by viewModel.pendingCortanaPrompt.collectAsStateWithLifecycle()
+            val mediaChromeHidden by viewModel.mediaChromeHidden.collectAsStateWithLifecycle()
+            val weatherData by viewModel.weatherData.collectAsStateWithLifecycle()
+            val photoPreviews by viewModel.photoPreviews.collectAsStateWithLifecycle()
 
             LaunchedEffect(settings.fullScreenEnabled) {
                 applyFullScreen(settings.fullScreenEnabled)
@@ -200,6 +208,9 @@ class MainActivity : ComponentActivity() {
                                             smsMessages = smsMessages,
                                             callLog = callLog,
                                             events = events,
+                                            notifications = notifications,
+                                            weatherData = weatherData,
+                                            photoPreviews = photoPreviews,
                                             onTileClick = { viewModel.launchTile(it) },
                                             onTileResize = { viewModel.cycleTileSize(it) },
                                             onTileMove = { tile, dir -> viewModel.moveTile(tile, dir) },
@@ -299,6 +310,7 @@ class MainActivity : ComponentActivity() {
                                             onClearHistory = { viewModel.clearBrowserHistory() },
                                             onToggleDesktopUa = { viewModel.setDesktopUserAgent(it) },
                                             onPlayInVideoPlayer = { url -> viewModel.openVideoUrl(url) },
+                                            onMediaChromeHiddenChanged = { viewModel.setMediaChromeHidden(it) },
                                             onBack = { viewModel.navigateHome() },
                                         )
 
@@ -314,6 +326,7 @@ class MainActivity : ComponentActivity() {
                                             hubColor = hubConfigs.resolvedColor(HubRoute.YOUTUBE, settings.accentId, settings.unifiedTileColors),
                                             showNavBar = hubConfigs.youtube.optionA,
                                             showBatteryPercent = settings.showBatteryPercent,
+                                            onMediaChromeHiddenChanged = { viewModel.setMediaChromeHidden(it) },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.YOUTUBE },
                                             onBack = { viewModel.navigateHome() },
                                         )
@@ -391,6 +404,14 @@ class MainActivity : ComponentActivity() {
                                             onBiometricChanged = { viewModel.setBiometricEnabled(it) },
                                             onAutoLockChanged = { viewModel.setAutoLockOnResume(it) },
                                             onToggleLockedHub = { r, locked -> viewModel.toggleLockedHub(r, locked) },
+                                            onShowNavBar = { viewModel.setShowNavBar(it) },
+                                            onNavBarHeightDp = { viewModel.setNavBarHeightDp(it) },
+                                            onNavBarOpacity = { viewModel.setNavBarOpacity(it) },
+                                            onNavBarSwapButtons = { viewModel.setNavBarSwapButtons(it) },
+                                            onNavBarShowSearch = { viewModel.setNavBarShowSearch(it) },
+                                            onNavBarIconStyle = { viewModel.setNavBarIconStyle(it) },
+                                            onSelectedRingtoneId = { viewModel.setSelectedRingtoneId(it) },
+                                            onSelectedNotificationToneId = { viewModel.setSelectedNotificationToneId(it) },
                                             onBack = { viewModel.navigateHome() },
                                         )
 
@@ -417,6 +438,7 @@ class MainActivity : ComponentActivity() {
                                             showBatteryPercent = settings.showBatteryPercent,
                                             pendingVideoUrl = pendingVideoUrl,
                                             onConsumePendingVideoUrl = { viewModel.consumePendingVideoUrl() },
+                                            onMediaChromeHiddenChanged = { viewModel.setMediaChromeHidden(it) },
                                             onOpenHubSettings = { editingHubSettings = HubRoute.VIDEO },
                                             onBack = { viewModel.navigateHome() },
                                         )
@@ -447,6 +469,56 @@ class MainActivity : ComponentActivity() {
                                             onOpenHubSettings = { editingHubSettings = HubRoute.WHATSAPP },
                                             onBack = { viewModel.navigateHome() },
                                         )
+
+                                        HubRoute.PHOTOS -> PhotosScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.PHOTOS, settings.accentId, settings.unifiedTileColors),
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onPhotosLoaded = { viewModel.setPhotoPreviews(it) },
+                                            onSetStartWallpaper = { viewModel.setCustomWallpaper(it) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.PHOTOS },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.WEATHER -> WeatherScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.WEATHER, settings.accentId, settings.unifiedTileColors),
+                                            useFahrenheit = settings.weatherUnitF,
+                                            weatherData = weatherData,
+                                            savedCityLabel = settings.weatherCityLabel,
+                                            savedCityLat = settings.weatherCityLat.toDouble(),
+                                            savedCityLon = settings.weatherCityLon.toDouble(),
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onToggleUnit = { viewModel.setWeatherUnitF(it) },
+                                            onWeatherUpdated = { viewModel.setWeatherData(it) },
+                                            onSaveCityOverride = { label, lat, lon -> viewModel.setWeatherCityOverride(label, lat, lon) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.WEATHER },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.TV -> TvPlayerScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.TV, settings.accentId, settings.unifiedTileColors),
+                                            customChannelsJson = settings.customTvChannelsJson,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onSaveCustomChannelsJson = { viewModel.setCustomTvChannelsJson(it) },
+                                            onMediaChromeHiddenChanged = { viewModel.setMediaChromeHidden(it) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.TV },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.STORE -> StoreScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.STORE, settings.accentId, settings.unifiedTileColors),
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.STORE },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
+
+                                        HubRoute.RADIO -> RadioScreen(
+                                            hubColor = hubConfigs.resolvedColor(HubRoute.RADIO, settings.accentId, settings.unifiedTileColors),
+                                            customStationsJson = settings.customRadioStationsJson,
+                                            showBatteryPercent = settings.showBatteryPercent,
+                                            onSaveCustomStationsJson = { viewModel.setCustomRadioStationsJson(it) },
+                                            onOpenHubSettings = { editingHubSettings = HubRoute.RADIO },
+                                            onBack = { viewModel.navigateHome() },
+                                        )
                                     }
                                 }
 
@@ -473,30 +545,41 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Persistent Nokia Lumia Windows Phone 8 Capacitive Navigation Bar (Back | Start | Search)
-                            Wp8CapacitiveNavBar(
-                                onBack = {
-                                    viewModel.feedback("back")
-                                    when {
-                                        activeCall != null -> Unit
-                                        showUniversalSearch -> showUniversalSearch = false
-                                        showActionCenter -> showActionCenter = false
-                                        editingHubSettings != null -> editingHubSettings = null
-                                        else -> onBackPressedDispatcher.onBackPressed()
-                                    }
-                                },
-                                onHome = {
-                                    showUniversalSearch = false
-                                    showActionCenter = false
-                                    editingHubSettings = null
-                                    viewModel.navigateHome()
-                                },
-                                onSearch = {
-                                    showActionCenter = false
-                                    viewModel.feedback("search")
-                                    showUniversalSearch = !showUniversalSearch
-                                },
-                            )
+                            // Persistent Nokia Lumia Windows Phone 8 Capacitive Navigation Bar (auto-fades during video playback)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = settings.showNavBar && !mediaChromeHidden,
+                                enter = androidx.compose.animation.fadeIn(),
+                                exit = androidx.compose.animation.fadeOut(),
+                            ) {
+                                Wp8CapacitiveNavBar(
+                                    onBack = {
+                                        viewModel.feedback("back")
+                                        when {
+                                            activeCall != null -> Unit
+                                            showUniversalSearch -> showUniversalSearch = false
+                                            showActionCenter -> showActionCenter = false
+                                            editingHubSettings != null -> editingHubSettings = null
+                                            else -> onBackPressedDispatcher.onBackPressed()
+                                        }
+                                    },
+                                    onHome = {
+                                        showUniversalSearch = false
+                                        showActionCenter = false
+                                        editingHubSettings = null
+                                        viewModel.navigateHome()
+                                    },
+                                    onSearch = {
+                                        showActionCenter = false
+                                        viewModel.feedback("search")
+                                        showUniversalSearch = !showUniversalSearch
+                                    },
+                                    heightDp = settings.navBarHeightDp,
+                                    opacity = settings.navBarOpacity,
+                                    swapButtons = settings.navBarSwapButtons,
+                                    showSearch = settings.navBarShowSearch,
+                                    iconStyle = settings.navBarIconStyle,
+                                )
+                            }
                         }
 
                         // Pull-down swipeable WP8 Action Center / Quick Icons Bar
@@ -644,6 +727,8 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshLauncherStatus()
         viewModel.refreshInstalledApps()
         viewModel.refreshAndroidSnapshot()
+        viewModel.refreshPhotoPreviews()
+        viewModel.refreshWeatherTileIfPossible()
         applyFullScreen(viewModel.settings.value.fullScreenEnabled)
     }
 }
@@ -707,6 +792,21 @@ private fun hubOptionsFor(route: HubRoute, cfg: HubAppConfig): List<Triple<Strin
     )
     HubRoute.NOTIFICATIONS -> listOf(
         Triple("Show timestamps", "Display time next to each notification", cfg.optionA),
+    )
+    HubRoute.PHOTOS -> listOf(
+        Triple("Live tile slideshow", "Cycle real phone photos on the Start screen tile", cfg.optionA),
+    )
+    HubRoute.WEATHER -> listOf(
+        Triple("Use Fahrenheit (°F)", "Switch between °C and °F", cfg.optionA),
+    )
+    HubRoute.TV -> listOf(
+        Triple("Auto-hide controls", "Fade bars and text 2 seconds after playing", cfg.optionA),
+    )
+    HubRoute.STORE -> listOf(
+        Triple("Show installed badges", "Detect already-installed Android apps", cfg.optionA),
+    )
+    HubRoute.RADIO -> listOf(
+        Triple("Stream in background", "Keep playing radio when browsing stations", cfg.optionA),
     )
     HubRoute.HOME -> emptyList()
 }

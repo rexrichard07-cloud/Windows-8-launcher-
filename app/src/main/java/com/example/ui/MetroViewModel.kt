@@ -138,6 +138,15 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingCortanaPrompt = MutableStateFlow<String?>(null)
     val pendingCortanaPrompt: StateFlow<String?> = _pendingCortanaPrompt.asStateFlow()
 
+    private val _mediaChromeHidden = MutableStateFlow(false)
+    val mediaChromeHidden: StateFlow<Boolean> = _mediaChromeHidden.asStateFlow()
+
+    private val _weatherData = MutableStateFlow<com.example.data.WeatherData?>(null)
+    val weatherData: StateFlow<com.example.data.WeatherData?> = _weatherData.asStateFlow()
+
+    private val _photoPreviews = MutableStateFlow<List<com.example.data.DevicePhotoItem>>(emptyList())
+    val photoPreviews: StateFlow<List<com.example.data.DevicePhotoItem>> = _photoPreviews.asStateFlow()
+
     init {
         viewModelScope.launch {
             if (db.tileDao().count() == 0) {
@@ -145,8 +154,11 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 val existing = db.tileDao().getAllOnce()
                 val toAdd = defaultStartTiles().filter { def ->
-                    def.id in setOf("hub_cortana", "hub_video", "hub_music", "hub_whatsapp", "hub_contacts", "hub_notifications") &&
-                        existing.none { it.id == def.id }
+                    def.id in setOf(
+                        "hub_cortana", "hub_video", "hub_music", "hub_whatsapp",
+                        "hub_contacts", "hub_notifications",
+                        "hub_photos", "hub_weather", "hub_tv", "hub_store", "hub_radio",
+                    ) && existing.none { it.id == def.id }
                 }
                 if (toAdd.isNotEmpty()) {
                     db.tileDao().upsertAll(toAdd)
@@ -158,6 +170,7 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshInstalledApps()
         refreshLauncherStatus()
+        refreshPhotoPreviews()
         ensureSampleWorkspaceReadme()
     }
 
@@ -195,13 +208,57 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(route: HubRoute) {
+        _mediaChromeHidden.value = false
         feedback(route.label)
         _currentRoute.value = route
     }
 
     fun navigateHome() {
+        _mediaChromeHidden.value = false
         feedback("start")
         _currentRoute.value = HubRoute.HOME
+    }
+
+    fun setMediaChromeHidden(hidden: Boolean) {
+        _mediaChromeHidden.value = hidden
+    }
+
+    fun setWeatherData(data: com.example.data.WeatherData) {
+        _weatherData.value = data
+    }
+
+    fun setPhotoPreviews(list: List<com.example.data.DevicePhotoItem>) {
+        _photoPreviews.value = list.take(12)
+    }
+
+    fun refreshPhotoPreviews() {
+        viewModelScope.launch {
+            if (com.example.data.MediaLibraryLoader.hasImagesPermission(appContext)) {
+                _photoPreviews.value = com.example.data.MediaLibraryLoader.loadAllPhotos(appContext, limit = 12)
+            }
+        }
+    }
+
+    fun refreshWeatherTileIfPossible() {
+        viewModelScope.launch {
+            val s = settings.value
+            if (s.weatherCityLabel.isNotBlank() && (s.weatherCityLat != 0f || s.weatherCityLon != 0f)) {
+                com.example.data.WeatherRepository.fetchWeather(
+                    s.weatherCityLat.toDouble(),
+                    s.weatherCityLon.toDouble(),
+                    s.weatherCityLabel,
+                ).onSuccess { _weatherData.value = it }
+            } else if (com.example.data.WeatherRepository.hasLocationPermission(appContext)) {
+                val loc = com.example.data.WeatherRepository.getBestLocation(appContext)
+                if (loc != null) {
+                    com.example.data.WeatherRepository.fetchWeather(
+                        loc.latitude,
+                        loc.longitude,
+                        "Current location",
+                    ).onSuccess { _weatherData.value = it }
+                }
+            }
+        }
     }
 
     fun openSmsFor(number: String) {
@@ -730,6 +787,23 @@ class MetroViewModel(application: Application) : AndroidViewModel(application) {
     fun updateHubConfig(route: HubRoute, config: HubAppConfig) = viewModelScope.launch {
         settingsStore.saveHubConfig(route, config)
     }
+
+    fun setShowNavBar(v: Boolean) = viewModelScope.launch { settingsStore.setShowNavBar(v) }
+    fun setNavBarHeightDp(dp: Int) = viewModelScope.launch { settingsStore.setNavBarHeightDp(dp) }
+    fun setNavBarOpacity(opacity: Float) = viewModelScope.launch { settingsStore.setNavBarOpacity(opacity) }
+    fun setNavBarSwapButtons(v: Boolean) = viewModelScope.launch { settingsStore.setNavBarSwapButtons(v) }
+    fun setNavBarShowSearch(v: Boolean) = viewModelScope.launch { settingsStore.setNavBarShowSearch(v) }
+    fun setNavBarIconStyle(style: String) = viewModelScope.launch { settingsStore.setNavBarIconStyle(style) }
+
+    fun setSelectedRingtoneId(id: String) = viewModelScope.launch { settingsStore.setSelectedRingtoneId(id) }
+    fun setSelectedNotificationToneId(id: String) = viewModelScope.launch { settingsStore.setSelectedNotificationToneId(id) }
+
+    fun setWeatherUnitF(v: Boolean) = viewModelScope.launch { settingsStore.setWeatherUnitF(v) }
+    fun setWeatherCityOverride(label: String, lat: Double, lon: Double) = viewModelScope.launch {
+        settingsStore.setWeatherCityOverride(label, lat, lon)
+    }
+    fun setCustomTvChannelsJson(json: String) = viewModelScope.launch { settingsStore.setCustomTvChannelsJson(json) }
+    fun setCustomRadioStationsJson(json: String) = viewModelScope.launch { settingsStore.setCustomRadioStationsJson(json) }
 
     fun refreshAndroidSnapshot() {
         _androidSnapshot.value = AndroidSystemReader.readSnapshot(appContext)

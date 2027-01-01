@@ -65,6 +65,11 @@ data class AllHubConfigs(
     val music: HubAppConfig = HubAppConfig(optionA = true /* Auto-play next track */, optionB = false /* Shuffle */, optionC = false /* Repeat all */),
     val whatsapp: HubAppConfig = HubAppConfig(optionA = true /* Show nav bar */, optionB = true /* Desktop Web mode */),
     val notifications: HubAppConfig = HubAppConfig(optionA = true /* Show timestamps */),
+    val photos: HubAppConfig = HubAppConfig(optionA = true /* Live tile slideshow */),
+    val weather: HubAppConfig = HubAppConfig(optionA = false /* Use Fahrenheit */),
+    val tv: HubAppConfig = HubAppConfig(optionA = true /* Auto-hide controls */),
+    val store: HubAppConfig = HubAppConfig(optionA = true /* Show installed badges */),
+    val radio: HubAppConfig = HubAppConfig(optionA = true /* Background stream */),
 ) {
     fun forHub(route: HubRoute): HubAppConfig = when (route) {
         HubRoute.PHONE -> phone
@@ -82,6 +87,11 @@ data class AllHubConfigs(
         HubRoute.MUSIC -> music
         HubRoute.WHATSAPP -> whatsapp
         HubRoute.NOTIFICATIONS -> notifications
+        HubRoute.PHOTOS -> photos
+        HubRoute.WEATHER -> weather
+        HubRoute.TV -> tv
+        HubRoute.STORE -> store
+        HubRoute.RADIO -> radio
         HubRoute.HOME -> HubAppConfig()
     }
 
@@ -110,6 +120,11 @@ data class AllHubConfigs(
         HubRoute.MUSIC -> copy(music = config)
         HubRoute.WHATSAPP -> copy(whatsapp = config)
         HubRoute.NOTIFICATIONS -> copy(notifications = config)
+        HubRoute.PHOTOS -> copy(photos = config)
+        HubRoute.WEATHER -> copy(weather = config)
+        HubRoute.TV -> copy(tv = config)
+        HubRoute.STORE -> copy(store = config)
+        HubRoute.RADIO -> copy(radio = config)
         HubRoute.HOME -> this
     }
 
@@ -130,6 +145,11 @@ data class AllHubConfigs(
             HubRoute.MUSIC -> "magenta"
             HubRoute.WHATSAPP -> "emerald"
             HubRoute.NOTIFICATIONS -> "teal"
+            HubRoute.PHOTOS -> "magenta"
+            HubRoute.WEATHER -> "cyan"
+            HubRoute.TV -> "crimson"
+            HubRoute.STORE -> "emerald"
+            HubRoute.RADIO -> "orange"
             HubRoute.HOME -> "red"
         }
     }

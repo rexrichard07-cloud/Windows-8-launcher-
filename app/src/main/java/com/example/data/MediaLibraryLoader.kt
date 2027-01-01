@@ -35,6 +35,17 @@ data class DeviceVideoItem(
     val contentUri: Uri,
 )
 
+data class DevicePhotoItem(
+    val id: Long,
+    val title: String,
+    val folder: String,
+    val sizeBytes: Long,
+    val width: Int,
+    val height: Int,
+    val dateModifiedSec: Long,
+    val contentUri: Uri,
+)
+
 object MediaLibraryLoader {
     fun audioPermission(): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -50,11 +61,25 @@ object MediaLibraryLoader {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
 
+    fun imagesPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
     fun hasAudioPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, audioPermission()) == PackageManager.PERMISSION_GRANTED
 
     fun hasVideoPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, videoPermission()) == PackageManager.PERMISSION_GRANTED
+
+    fun hasImagesPermission(context: Context): Boolean {
+        val full = ContextCompat.checkSelfPermission(context, imagesPermission()) == PackageManager.PERMISSION_GRANTED
+        if (full) return true
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    }
 
     suspend fun loadAllAudio(context: Context): List<DeviceAudioTrack> = withContext(Dispatchers.IO) {
         if (!hasAudioPermission(context)) return@withContext emptyList()
@@ -206,4 +231,76 @@ object MediaLibraryLoader {
             }
         }.getOrNull()
     }
+
+    suspend fun loadAllPhotos(context: Context, limit: Int = 300): List<DevicePhotoItem> = withContext(Dispatchers.IO) {
+        if (!hasImagesPermission(context)) return@withContext emptyList()
+        val result = mutableListOf<DevicePhotoItem>()
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATE_MODIFIED,
+        )
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${MediaStore.Images.Media.DATE_MODIFIED} DESC",
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val bucketCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                val widthCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+                val heightCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+                val modCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+
+                while (cursor.moveToNext() && result.size < limit) {
+                    val id = cursor.getLong(idCol)
+                    val title = cursor.getString(nameCol).orEmpty().ifBlank { "Photo $id" }
+                    val folder = cursor.getString(bucketCol).orEmpty().ifBlank { "Pictures" }
+                    val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
+                    val width = cursor.getInt(widthCol).coerceAtLeast(0)
+                    val height = cursor.getInt(heightCol).coerceAtLeast(0)
+                    val dateMod = cursor.getLong(modCol).coerceAtLeast(0L)
+                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    result.add(
+                        DevicePhotoItem(
+                            id = id,
+                            title = title,
+                            folder = folder,
+                            sizeBytes = size,
+                            width = width,
+                            height = height,
+                            dateModifiedSec = dateMod,
+                            contentUri = uri,
+                        ),
+                    )
+                }
+            }
+        }
+        result
+    }
+
+    suspend fun loadPhotoThumbnail(context: Context, item: DevicePhotoItem, widthPx: Int = 360, heightPx: Int = 360): Bitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    context.contentResolver.loadThumbnail(item.contentUri, Size(widthPx, heightPx), null)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Thumbnails.getThumbnail(
+                        context.contentResolver,
+                        item.id,
+                        MediaStore.Images.Thumbnails.MINI_KIND,
+                        null,
+                    )
+                }
+            }.getOrNull()
+        }
 }

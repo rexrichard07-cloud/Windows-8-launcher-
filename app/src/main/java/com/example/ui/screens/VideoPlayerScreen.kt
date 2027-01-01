@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -146,6 +148,7 @@ fun VideoPlayerScreen(
     showBatteryPercent: Boolean = false,
     pendingVideoUrl: String? = null,
     onConsumePendingVideoUrl: () -> Unit = {},
+    onMediaChromeHiddenChanged: (Boolean) -> Unit = {},
     onOpenHubSettings: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -174,6 +177,14 @@ fun VideoPlayerScreen(
     var positionMs by remember { mutableIntStateOf(0) }
     var durationMs by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var showAdjustPanel by remember { mutableStateOf(false) }
+    val audioManager = remember { context.getSystemService(AudioManager::class.java) }
+    var volumeRatio by remember {
+        val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+        val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
+        mutableFloatStateOf((cur / max.toFloat()).coerceIn(0f, 1f))
+    }
+    var contrastValue by remember { mutableFloatStateOf(1.0f) }
     var lastInteractionMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var subtitleCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
@@ -185,6 +196,7 @@ fun VideoPlayerScreen(
     fun markActive() {
         controlsVisible = true
         lastInteractionMs = System.currentTimeMillis()
+        onMediaChromeHiddenChanged(false)
     }
 
     fun openVideo(uri: Uri, title: String) {
@@ -231,9 +243,10 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Restore orientation on leave
+    // Restore orientation and bottom navigation bar on leave
     DisposableEffect(Unit) {
         onDispose {
+            onMediaChromeHiddenChanged(false)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -250,12 +263,15 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Auto-hide video controls ~2.5s after inactivity while playing
-    LaunchedEffect(controlsVisible, isPlaying, lastInteractionMs) {
-        if (controlsVisible && isPlaying && selectedTab == 1) {
-            delay(2500L)
-            if (System.currentTimeMillis() - lastInteractionMs >= 2400L) {
+    // Auto-hide ALL video controls, icons, text & bottom nav bar 2s after playing starts
+    LaunchedEffect(controlsVisible, isPlaying, showAdjustPanel, lastInteractionMs, selectedTab) {
+        if (selectedTab != 1 || !isPlaying) {
+            onMediaChromeHiddenChanged(false)
+        } else if (controlsVisible && !showAdjustPanel) {
+            delay(2000L)
+            if (System.currentTimeMillis() - lastInteractionMs >= 1950L && isPlaying) {
                 controlsVisible = false
+                onMediaChromeHiddenChanged(true)
             }
         }
     }
@@ -298,13 +314,16 @@ fun VideoPlayerScreen(
         subtitleCues.firstOrNull { pos in it.startMs..it.endMs }?.text
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(if (isFullscreen) Color.Black else cs.background)) {
-        if (!isFullscreen) {
+    Column(modifier = Modifier.fillMaxSize().background(if (isFullscreen || (selectedTab == 1 && activeUri != null && !controlsVisible)) Color.Black else cs.background)) {
+        if (!isFullscreen && !(selectedTab == 1 && activeUri != null && !controlsVisible)) {
             MetroHubHeader(
                 appTitle = "video",
                 tabs = listOf("library", "player", "open / url"),
                 selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
+                onTabSelected = {
+                    selectedTab = it
+                    markActive()
+                },
                 onBack = onBack,
                 accentOverride = hubColor,
                 showBatteryPercent = showBatteryPercent,
@@ -390,7 +409,13 @@ fun VideoPlayerScreen(
                                 .background(Color.Black)
                                 .pointerInput(Unit) {
                                     detectTapGestures {
-                                        if (controlsVisible) controlsVisible = false else markActive()
+                                        if (controlsVisible) {
+                                            controlsVisible = false
+                                            showAdjustPanel = false
+                                            onMediaChromeHiddenChanged(true)
+                                        } else {
+                                            markActive()
+                                        }
                                     }
                                 }
                                 .pointerInput(Unit) {
@@ -471,6 +496,16 @@ fun VideoPlayerScreen(
                                     ),
                             )
 
+                            // Visual contrast filter layer
+                            if (contrastValue != 1.0f) {
+                                val overlay = if (contrastValue < 1.0f) {
+                                    Color.Gray.copy(alpha = ((1.0f - contrastValue) * 0.52f).coerceIn(0f, 0.45f))
+                                } else {
+                                    Color.Black.copy(alpha = ((contrastValue - 1.0f) * 0.25f).coerceIn(0f, 0.28f))
+                                }
+                                Box(modifier = Modifier.fillMaxSize().background(overlay))
+                            }
+
                             // Subtitle overlay
                             activeSubtitle?.let { line ->
                                 Text(
@@ -518,6 +553,9 @@ fun VideoPlayerScreen(
                                     ) {
                                         Text(activeTitle, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                         Row {
+                                            IconButton(onClick = { markActive(); showAdjustPanel = !showAdjustPanel }) {
+                                                Icon(Icons.Default.Tune, contentDescription = "Volume and contrast", tint = if (showAdjustPanel) hubColor else Color.White)
+                                            }
                                             IconButton(onClick = { markActive(); subtitlePicker.launch(arrayOf("*/*")) }) {
                                                 Icon(Icons.Default.Subtitles, contentDescription = "Load subtitles", tint = if (subtitleCues.isNotEmpty()) hubColor else Color.White)
                                             }
@@ -540,9 +578,42 @@ fun VideoPlayerScreen(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .fillMaxWidth()
-                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .background(Color.Black.copy(alpha = 0.78f))
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                     ) {
+                                        if (showAdjustPanel) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = hubColor, modifier = Modifier.size(18.dp))
+                                                Text("Vol ${(volumeRatio * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(64.dp))
+                                                Slider(
+                                                    value = volumeRatio,
+                                                    onValueChange = { r ->
+                                                        markActive()
+                                                        volumeRatio = r
+                                                        audioManager?.let { am ->
+                                                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                            am.setStreamVolume(AudioManager.STREAM_MUSIC, (r * max).toInt(), 0)
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                                                )
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(Icons.Default.Contrast, contentDescription = null, tint = hubColor, modifier = Modifier.size(18.dp))
+                                                Text("Con ${(contrastValue * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(64.dp))
+                                                Slider(
+                                                    value = contrastValue,
+                                                    valueRange = 0.5f..1.8f,
+                                                    onValueChange = { c ->
+                                                        markActive()
+                                                        contrastValue = c
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                                                )
+                                            }
+                                        }
                                         Slider(
                                             value = if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
                                             onValueChange = { ratio ->

@@ -37,8 +37,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,6 +103,14 @@ fun SettingsScreen(
     onBiometricChanged: (Boolean) -> Unit = {},
     onAutoLockChanged: (Boolean) -> Unit = {},
     onToggleLockedHub: (com.example.data.HubRoute, Boolean) -> Unit = { _, _ -> },
+    onShowNavBar: (Boolean) -> Unit = {},
+    onNavBarHeightDp: (Int) -> Unit = {},
+    onNavBarOpacity: (Float) -> Unit = {},
+    onNavBarSwapButtons: (Boolean) -> Unit = {},
+    onNavBarShowSearch: (Boolean) -> Unit = {},
+    onNavBarIconStyle: (String) -> Unit = {},
+    onSelectedRingtoneId: (String) -> Unit = {},
+    onSelectedNotificationToneId: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -107,7 +118,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val extras = LocalMetroExtras.current
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var playingToneId by remember { mutableStateOf<String?>(null) }
+    var toneStatusMsg by remember { mutableStateOf<String?>(null) }
 
     val homeRoleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -258,6 +272,87 @@ fun SettingsScreen(
                             onValueChange = { onSetStreamVolume(AudioManager.STREAM_ALARM, it) },
                             colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
                         )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MetroSectionHeading("Built-in Lumia ringtones")
+                        if (!toneStatusMsg.isNullOrBlank()) {
+                            Text(
+                                text = toneStatusMsg.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hubColor,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
+                        com.example.data.LumiaRingtones.allTones.forEach { tone ->
+                            val isSelected = if (tone.isNotification) {
+                                settings.selectedNotificationToneId == tone.id
+                            } else {
+                                settings.selectedRingtoneId == tone.id
+                            }
+                            val isPlaying = playingToneId == tone.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (isSelected) hubColor.copy(alpha = 0.14f) else Color.Transparent)
+                                    .border(0.5.dp, if (isSelected) hubColor else extras.borderColor)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${tone.title} · ${if (tone.isNotification) "SMS/Alert" else "Ringtone"}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = cs.onBackground,
+                                    )
+                                    Text(tone.subtitle, style = MaterialTheme.typography.labelSmall, color = extras.subtleText)
+                                }
+                                Text(
+                                    text = if (isPlaying) "STOP" else "PLAY",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = hubColor,
+                                    modifier = Modifier
+                                        .clickable {
+                                            if (isPlaying) {
+                                                com.example.data.LumiaRingtones.stopPreview()
+                                                playingToneId = null
+                                            } else {
+                                                playingToneId = tone.id
+                                                com.example.data.LumiaRingtones.preview(context, tone) {
+                                                    playingToneId = null
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                                )
+                                Text(
+                                    text = if (isSelected) "SET" else "USE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSelected) cs.onBackground else hubColor,
+                                    modifier = Modifier
+                                        .clickable {
+                                            if (!com.example.data.LumiaRingtones.canWriteSystemSettings(context)) {
+                                                toneStatusMsg = "Grant 'Modify system settings' then tap USE again."
+                                                runCatching { context.startActivity(com.example.data.LumiaRingtones.writeSettingsIntent(context)) }
+                                            } else {
+                                                scope.launch {
+                                                    com.example.data.LumiaRingtones.setAsSystemTone(context, tone)
+                                                        .onSuccess { msg ->
+                                                            toneStatusMsg = msg
+                                                            if (tone.isNotification) onSelectedNotificationToneId(tone.id)
+                                                            else onSelectedRingtoneId(tone.id)
+                                                        }
+                                                        .onFailure { err ->
+                                                            toneStatusMsg = err.message ?: "Could not set tone."
+                                                        }
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
                     }
                     HorizontalDivider(color = extras.borderColor)
 
@@ -440,6 +535,61 @@ fun SettingsScreen(
                         onCheckedChange = onFullScreenEnabled,
                         testTag = "toggle_full_screen",
                     )
+
+                    MetroSectionHeading("Bottom navigation bar")
+                    Text(
+                        text = "Applies inside Windows Phone 1020 and all built-in hubs without overlays. Android does not allow replacing the system navigation bar inside Android Settings or other apps without an overlay or AccessibilityService.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.subtleText,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    MetroToggleRow(
+                        title = "Show bottom navigation bar",
+                        subtitle = "Classic Lumia Back · Start · Search bar at the very bottom",
+                        checked = settings.showNavBar,
+                        onCheckedChange = onShowNavBar,
+                    )
+                    HorizontalDivider(color = extras.borderColor)
+                    MetroToggleRow(
+                        title = "Show Search key",
+                        subtitle = "Toggle the magnifying glass key on the navigation bar",
+                        checked = settings.navBarShowSearch,
+                        onCheckedChange = onNavBarShowSearch,
+                    )
+                    HorizontalDivider(color = extras.borderColor)
+                    MetroToggleRow(
+                        title = "Swap Back & Search positions",
+                        subtitle = "Move Back to the right side for left-handed or Android-style reach",
+                        checked = settings.navBarSwapButtons,
+                        onCheckedChange = onNavBarSwapButtons,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Bar height: ${settings.navBarHeightDp} dp", style = MaterialTheme.typography.titleSmall, color = cs.onBackground)
+                    Slider(
+                        value = settings.navBarHeightDp.toFloat(),
+                        valueRange = 42f..68f,
+                        onValueChange = { onNavBarHeightDp(it.toInt()) },
+                        colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                    )
+                    Text("Bar opacity: ${(settings.navBarOpacity * 100).toInt()}%", style = MaterialTheme.typography.titleSmall, color = cs.onBackground)
+                    Slider(
+                        value = settings.navBarOpacity,
+                        valueRange = 0.4f..1.0f,
+                        onValueChange = onNavBarOpacity,
+                        colors = SliderDefaults.colors(thumbColor = hubColor, activeTrackColor = hubColor),
+                    )
+                    Text("Icon style", style = MaterialTheme.typography.titleSmall, color = cs.onBackground, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("classic" to "Classic", "outlined" to "Framed", "minimal" to "Minimal").forEach { (id, label) ->
+                            MetroPrimaryButton(
+                                text = label,
+                                filled = settings.navBarIconStyle == id,
+                                accentColor = hubColor,
+                                onClick = { onNavBarIconStyle(id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
 
                 2 -> {

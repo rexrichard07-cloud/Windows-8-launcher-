@@ -44,6 +44,11 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.HorizontalDivider
@@ -116,6 +121,11 @@ fun iconForHub(route: HubRoute): ImageVector = when (route) {
     HubRoute.WHATSAPP -> Icons.Default.Chat
     HubRoute.CONTACTS -> Icons.Default.People
     HubRoute.NOTIFICATIONS -> Icons.Default.Notifications
+    HubRoute.PHOTOS -> Icons.Default.PhotoLibrary
+    HubRoute.WEATHER -> Icons.Default.Cloud
+    HubRoute.TV -> Icons.Default.LiveTv
+    HubRoute.STORE -> Icons.Default.Store
+    HubRoute.RADIO -> Icons.Default.Radio
 }
 
 fun iconForTileTarget(targetType: String, targetValue: String): ImageVector {
